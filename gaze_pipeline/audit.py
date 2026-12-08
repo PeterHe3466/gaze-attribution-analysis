@@ -90,7 +90,7 @@ def _table(headers, rows):
         '| '+' | '.join(cell(v) for v in row)+' |' for row in rows]
 
 
-def write_audit(trials, people, proportions, config, record, checks, output):
+def write_audit(trials, people, proportions, config, record, checks, output, *, comparison_summary=None):
     rules = config['rules']
     present = trials.source.notna()
     terminations = termination_table(trials, rules)
@@ -165,6 +165,7 @@ def write_audit(trials, people, proportions, config, record, checks, output):
             'flagged_participants': _records(above_half)
         },
         'extra_exposure_probe': exposure_probe,
+        'group_event_comparison': comparison_summary,
         'proportion_pair_reductions': proportion_reductions,
         'verification_passed': bool(checks.get('result_invariants_passed', False)),
         'excluded_or_missing_trials': _records(exclusions),
@@ -202,6 +203,9 @@ def write_audit(trials, people, proportions, config, record, checks, output):
                        ['Right track ROI', json.dumps(rules['track_rois']['right'])]]
     if proportions:
         parameters.append(['Proportion denominators', ', '.join(rules['proportion_denominators'])+'; compute trial proportions before averaging the same event'])
+    if comparison_summary is not None:
+        parameters += [['Object-side proportion', 'ball ROI / (ball ROI + empty ROI)'],
+                       ['Exploratory comparison settings', json.dumps(comparison_summary['settings'])]]
     lines += _table(['Parameter', 'Actual value'], parameters)
     if 'pair_looking_time' in record['executed_analyses']:
         lines += ['', 'Pair 1 and Pair 2 are exported separately using the existing first/total trial durations and pair-retention flags. Unretained pairs remain missing; Pair 2 cannot bypass an incomplete Pair 1.']
@@ -340,5 +344,27 @@ def write_audit(trials, people, proportions, config, record, checks, output):
               f'Unassessed status counts: `{json.dumps(unassessed.status.value_counts().to_dict(), ensure_ascii=False)}`.',
               'See `termination_trials.csv` for every trial\'s status, rule-trigger time, recording end, delay and inclusion flags.',
               'This audit adds no early/delay exclusion rule and does not alter extracted looking times. File hashes, environment and numerical checks are in `run_record.json` and `verification.json`.', '']
+    if comparison_summary is not None:
+        comparison = comparison_summary
+        def display(value, digits=2):
+            return f'{value:.{digits}f}' if value is not None else 'unavailable'
+        lines += ['', '## 4. Exploratory object-side ROI group/event comparison', '',
+                  '**Ball proportion = object-side ROI looking / (object-side ROI + empty-side ROI looking).** '
+                  'Trial ratios are calculated before averaging retained same-event trials within each infant. Group summaries weight infants equally.',
+                  f'Available infants: {comparison["participants_available"]} of {comparison["participants"]}. '
+                  'Zero denominators are missing; genuine zero proportions remain zero. Complete-pair prefix rules still apply. '
+                  'The statistical comparison does not change inclusion or act on extra-exposure review flags.', '',
+                  f'All {comparison["test_family_size"]} planned omnibus/pairwise tests across New, Old and paired New-minus-Old contrasts share one Holm family. '
+                  'Intervals are nominal participant-bootstrap intervals, not simultaneous intervals. Comparisons are exploratory and do not separate age from condition in an incomplete factorial design.', '']
+        lines += _table(['Group', 'Outcome', 'Infants', 'Mean', 'Nominal CI', 'Unit'],
+                        [[r['group'], r['outcome'], r['n_available'], display(r['mean']),
+                          f'{display(r["ci_low"])} to {display(r["ci_high"])}', r['unit']] for r in comparison['descriptive']])
+        lines += ['', 'Omnibus comparisons across the observed groups:', '']
+        lines += _table(['Outcome', 'Raw p', 'Holm p'],
+                        [[r['outcome'], display(r['p_raw'],6), display(r['p_holm'],6)] for r in comparison['omnibus']])
+        lines += ['', f'Full tables, pairwise effects, methods and figure: `details/{record["run_id"]}/group_event_comparison/`.',
+                  'Start with `comparison_report.md`; individual outcomes are in `participant_events.csv`. '
+                  'The methods file records assumptions, reproducible resampling settings and the direction of each contrast. '
+                  'A nonsignificant test is not evidence that the groups are equivalent.', '']
     (output/'audit.md').write_text('\n'.join(lines), encoding='utf-8')
     return summary

@@ -19,7 +19,7 @@ def git_state(root):
 
 def environment():
     return dict(python=sys.version, executable=sys.executable, platform=platform.platform(),
-                packages={p: importlib.metadata.version(p) for p in ['numpy', 'pandas', 'openpyxl']})
+                packages={p: importlib.metadata.version(p) for p in ['numpy', 'pandas', 'openpyxl', 'scipy', 'matplotlib']})
 
 
 def code_manifest(root, output_root=None):

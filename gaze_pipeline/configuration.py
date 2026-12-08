@@ -5,6 +5,9 @@ from pathlib import Path
 
 from .common import require
 
+SUPPORTED_ANALYSES = {'looking_time', 'pair_looking_time', 'spatial_roi', 'proportions', 'group_event_comparison'}
+DEFAULT_COMPARISON = dict(permutation_resamples=19999, bootstrap_resamples=5000, random_seed=20261208, alpha=0.05)
+
 
 def without_descriptions(value):
     """Keep JSON valid while allowing explanations adjacent to every setting."""
@@ -19,11 +22,12 @@ def load_config(path, project_root, supported_analyses=None, *, paths):
     requested = json.loads(Path(path).read_text(encoding='utf-8-sig'))
     config = without_descriptions(requested)
     require(config.get('schema_version') == 1, 'Unsupported configuration schema_version')
-    require(set(config) == {'schema_version', 'selection', 'analyses', 'rules'}, 'Unknown or missing config setting; edit input/output paths in main.py')
+    required = {'schema_version', 'selection', 'analyses', 'rules'}
+    require(required <= set(config) <= required | {'comparison'}, 'Unknown or missing config setting; edit input/output paths in main.py')
     require(set(paths) == {'data_root', 'order_file', 'output_root'}, 'Unknown or missing main.py path setting')
     analyses = config['analyses']
     require(bool(analyses) and len(analyses) == len(set(analyses)), 'Select at least one analysis without duplicates')
-    allowed = supported_analyses if supported_analyses is not None else {'looking_time', 'pair_looking_time'}
+    allowed = supported_analyses if supported_analyses is not None else SUPPORTED_ANALYSES
     require(set(analyses) <= set(allowed), 'Unknown analysis name')
     r = config['rules']
     expected = {'validation_start_ms', 'validation_end_ms', 'validation_threshold', 'measurement_start_ms',
@@ -54,6 +58,14 @@ def load_config(path, project_root, supported_analyses=None, *, paths):
     require(bool(r['condition_labels']) and len(set(r['condition_labels'].values())) == len(r['condition_labels']), 'Condition labels must be unique')
     denominators = r['proportion_denominators']
     require(bool(denominators) and len(denominators) == len(set(denominators)) and set(denominators) <= {'roi_total', 'screen_total'}, 'Invalid proportion denominator selection')
+    if 'group_event_comparison' in analyses:
+        require('roi_total' in denominators, 'Group/event comparisons require roi_total: ball / (ball + empty)')
+    config.setdefault('comparison', deepcopy(DEFAULT_COMPARISON))
+    comparison = config['comparison']
+    require(set(comparison) == set(DEFAULT_COMPARISON), 'Unknown or missing comparison setting')
+    for key in ['permutation_resamples', 'bootstrap_resamples', 'random_seed']:
+        require(type(comparison[key]) is int and comparison[key] >= (0 if key == 'random_seed' else 1), f'{key} must be a nonnegative seed or positive resample count')
+    require(type(comparison['alpha']) in (int, float) and math.isfinite(comparison['alpha']) and 0 < comparison['alpha'] < 1, 'comparison alpha must be between zero and one')
     selection = config['selection']
     require(set(selection) == {'ages_months', 'participants'}, 'Unknown selection setting')
     require(bool(selection['ages_months']) and all(type(a) is int and a > 0 for a in selection['ages_months']), 'Select positive integer ages')

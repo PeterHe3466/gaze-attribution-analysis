@@ -134,8 +134,8 @@ def verify_reference(reference_root, looking_trials, looking_people, spatial_tri
         require(np.allclose(actual[column].to_numpy(dtype=float), selected[column].to_numpy(dtype=float), atol=1e-9, rtol=0, equal_nan=True), f'Trial regression mismatch: {column}')
     comparisons['looking_trials'] = dict(rows=len(selected), columns=comparison_cols, passed=True)
     if spatial_trials is not None:
-        comparisons['spatial_trials'] = compare_table(spatial_trials, root/'2026-11-04_spatial_roi/results/Spatial_ROI_Trial_Results.csv', ['participant_id', 'trial'], ignored=['source'])
-        comparisons['spatial_participants'] = compare_table(spatial_people, root/'2026-11-04_spatial_roi/results/Spatial_ROI_JASP_Participants.csv', ['participant_id'])
+        comparisons['spatial_trials'] = compare_table(spatial_trials, root/'2026-11-04_spatial_roi/results/Spatial_ROI_Trial_Results.csv', ['participant_id', 'trial'], ignored=['source'], normalize_condition=True)
+        comparisons['spatial_participants'] = compare_table(spatial_people, root/'2026-11-04_spatial_roi/results/Spatial_ROI_JASP_Participants.csv', ['participant_id'], normalize_condition=True)
     for name, table in proportions.items():
-        comparisons[name] = compare_table(table, root/f'2026-11-05_spatial_proportion/{name}/Proportion_JASP_Participants.csv', ['participant_id'])
+        comparisons[name] = compare_table(table, root/f'2026-11-05_spatial_proportion/{name}/Proportion_JASP_Participants.csv', ['participant_id'], normalize_condition=True)
     return comparisons

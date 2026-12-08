@@ -14,7 +14,7 @@ All times below are milliseconds unless a column name ends in `_s`. Gaze positio
 | `main.py: OUTPUT_DIR` | absolute `Analysis output` path | Latest CSV/audit at top level; complete run snapshots in `details/` |
 | `selection.ages_months` | `[8,12]` | Age directories to search |
 | `selection.participants` | `[]` | Empty means all; otherwise full IDs such as `8mo_P001` |
-| `analyses` | looking_time, pair_looking_time | Existing across-pair means plus separate pair exports; looking_time is the prerequisite |
+| `analyses` | looking_time, pair_looking_time | Whole-screen and pair outcomes, track ROI, roi_total proportions and optional exploratory group/event comparisons; prerequisites are automatic |
 | `validation_start_ms` / `validation_end_ms` | 7000 / 10000 | Inclusive validation window; denominator is actual observed rows in this window |
 | `validation_threshold` | 0.5 | Minimum cleaned looking-flag proportion; equality passes |
 | `measurement_start_ms` | 13000 | Inclusive start of looking-time measurement |
@@ -24,15 +24,15 @@ All times below are milliseconds unless a column name ends in `_s`. Gaze positio
 | `first_look_grace_ms` | 2000 | Historical first-look initial-grace rule; see below |
 | `missing_gap_max_frames` | 2 | Supported values 0, 1 or 2; repair short missing-looking flags surrounded by looking, never observed outside-screen points |
 | `screen_roi` | X .06–.94, Y .03–.97 | Inclusive whole-screen valid region, used in both validation and measurement |
-| `track_rois.left` | X .077–.5, Y .65–.97 | Deferred setting, unused by main.py; left track X maximum excluded |
-| `track_rois.right` | X .5–.923, Y .65–.97 | Deferred setting, unused by main.py; right track X maximum included |
-| `test_pairs` | `[[1,2],[3,4]]` | Only this reviewed two-pair design is supported by version 0.1 |
+| `track_rois.left` | X .077–.5, Y .65–.97 | Active left-track ROI; left track X maximum excluded |
+| `track_rois.right` | X .5–.923, Y .65–.97 | Active right-track ROI; right track X maximum included |
+| `test_pairs` | `[[1,2],[3,4]]` | Only this reviewed two-pair design is supported |
 | `condition_labels` | Con→CON, Int→INT | Display labels for output tables; reference matching uses original values |
-| `proportion_denominators` | roi_total, screen_total | Deferred setting, unused by main.py |
+| `proportion_denominators` | roi_total | Object-side ROI / (object-side + empty-side ROI); legacy screen_total is available only if explicitly selected |
 
 ROI keys `x_min`, `x_max`, `y_min`, `y_max` are coordinate bounds. Track `x_max_inclusive` controls ownership of the right edge; all lower edges and Y upper edges are included. The shared X=.5 edge belongs to the right track only. Overlapping track ROIs are rejected.
 
-The active entry point runs only whole-screen looking time and optional separate-pair exports. Track ROI and proportion source files/settings are preserved for later work, and configuration validation still checks their structure, but main.py does not execute these analyses. The whole-screen ROI is still required for looking-time validity. Conventions 9-14 below document the deferred modules.
+The default entry point runs whole-screen and separate-pair extraction, track ROI, roi_total proportions and exploratory group/event comparisons. Dependencies are resolved automatically. The comparison block controls resampling, seed and alpha; see ROI_ANALYSIS.md. Conventions 9-14 below apply to the restored ROI/proportion modules.
 
 ## Preserved methodological conventions
 
@@ -72,4 +72,4 @@ These conventions are deliberate code behavior, not interchangeable parameter ch
 | `prop_*_proportion_valid_pair_count` | Pair count available for that denominator's proportions |
 | `prop_*_*_s` and `prop_*_*_log10` | Preserved time-based values, whose pair set may differ from ratio eligibility |
 
-The current combined CSV contains the whole-screen columns and selected separate-pair columns. The `spatial_*` and `prop_*` naming patterns above describe deferred analyses and older snapshots. `column_dictionary.json` supplies the exact columns and source module of each run. The verification report distinguishes structural/invariant checks from historical comparisons; neither proves that a scientific rule is the correct choice for the research question.
+The combined CSV contains the whole-screen columns and all selected separate-pair, spatial_* and prop_* features. These naming patterns apply to current restored modules and older snapshots. `column_dictionary.json` supplies the exact columns and source module of each run. The verification report distinguishes structural/invariant checks from historical comparisons; neither proves that a scientific rule is the correct choice for the research question.

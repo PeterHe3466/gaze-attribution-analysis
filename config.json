@@ -3,13 +3,22 @@
   "schema_version": 1,
   "_description_schema_version": "Configuration format version. Keep this at 1.",
   "selection": {
-    "ages_months": [8, 12],
+    "ages_months": [
+      8,
+      12
+    ],
     "_description_ages_months": "Age directories to process. For example, [8, 12] selects 8mo_data_pre and 12mo_data_pre.",
     "participants": [],
     "_description_participants": "An empty list selects all participants in the selected age directories. To select individuals, use complete IDs such as [\"8mo_P001\", \"12mo_P001\"]."
   },
-  "analyses": ["looking_time", "pair_looking_time"],
-  "_description_analyses": "looking_time extracts whole-screen first/total looking time averaged across retained pairs; pair_looking_time also exports Pair 1 and Pair 2 separately using the same trial durations and metric-specific pair-retention rules. Selecting pair_looking_time automatically runs looking_time. Track ROI and proportion modules are deferred and cannot be selected in main.py.",
+  "analyses": [
+    "looking_time",
+    "pair_looking_time",
+    "spatial_roi",
+    "proportions",
+    "group_event_comparison"
+  ],
+  "_description_analyses": "Select modular analyses. Dependencies are resolved automatically: group_event_comparison -> proportions -> spatial_roi -> looking_time; pair_looking_time also requires looking_time. The comparison uses infant-level object-side ROI proportions, not frames as independent observations.",
   "rules": {
     "validation_start_ms": 7000,
     "_description_validation_start_ms": "Inclusive validation-window start in milliseconds. 7000 means 7 seconds.",
@@ -41,7 +50,7 @@
       "_description_y_max": "Bottom boundary of the whole-screen ROI."
     },
     "track_rois": {
-      "_description": "Deferred track ROI settings, preserved for later work and not used by main.py. The retained spatial_roi.py module accumulates track dwell only within accepted whole-screen looking segments. Track switching does not terminate the trial. No separate 400 ms minimum track visit is applied.",
+      "_description": "Active left/right track ROIs. Dwell is accumulated only within accepted whole-screen looking segments. Track switching does not terminate a trial. No separate 400 ms track-visit minimum is applied.",
       "left": {
         "_description": "Left track. The shared X=.5 edge belongs to the right track to avoid double counting.",
         "x_min": 0.077,
@@ -69,11 +78,36 @@
         "_description_x_max_inclusive": "true includes the right boundary."
       }
     },
-    "test_pairs": [[1, 2], [3, 4]],
+    "test_pairs": [
+      [
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
     "_description_test_pairs": "Test1-2 form Pair 1 and Test3-4 form Pair 2. Only this design is supported. Both New and Old events must be valid; an incomplete first pair cannot be bypassed to use the second.",
-    "condition_labels": {"Con": "CON", "Int": "INT"},
+    "condition_labels": {
+      "Con": "CON",
+      "Int": "INT"
+    },
     "_description_condition_labels": "Map Con/Int in inputs and the order reference to CON/INT output labels.",
-    "proportion_denominators": ["roi_total", "screen_total"],
-    "_description_proportion_denominators": "Deferred proportion settings, preserved for later work and not used by main.py. roi_total divides ball/empty-location time by the sum of both track times; screen_total divides by accepted whole-screen total looking. Compute trial proportions before averaging the same event across complete valid pairs. Zero denominators yield missing proportions; true zero remains zero, log10(0) stays blank, and no pseudocount is added."
+    "proportion_denominators": [
+      "roi_total"
+    ],
+    "_description_proportion_denominators": "roi_total is ball-side ROI time / (ball-side ROI + empty-side ROI time), as requested for the active analysis. Compute trial ratios before averaging retained same-event trials. Zero denominators are missing; true zero proportions remain zero, log10(0) stays blank, and no pseudocount is added. The legacy screen_total option is available only if explicitly selected; group/event comparisons always use roi_total."
+  },
+  "comparison": {
+    "_description": "Exploratory group comparisons for infant-level New and Old ROI proportions, and between-group differences in paired New-minus-Old contrasts. All planned tests share one Holm family. This block does not change extraction or exclusion rules.",
+    "permutation_resamples": 19999,
+    "_description_permutation_resamples": "Number of independent-infant label permutations per test; SciPy computes exact enumeration when the distinct allocation count is smaller. Randomized p-values use the plus-one correction.",
+    "bootstrap_resamples": 5000,
+    "_description_bootstrap_resamples": "Participant bootstrap draws for nominal percentile confidence intervals around group mean percentages and mean paired event differences.",
+    "random_seed": 20261208,
+    "_description_random_seed": "Nonnegative seed for deterministic keyed permutation, bootstrap and plotting streams.",
+    "alpha": 0.05,
+    "_description_alpha": "Significance reference for Holm-adjusted p-values; 1-alpha is the nominal bootstrap interval coverage. Confidence intervals are not simultaneous."
   }
 }

@@ -11,7 +11,7 @@ import pandas as pd
 from gaze_pipeline.configuration import load_config, without_descriptions
 from gaze_pipeline.pair_looking_time import calculate_pair_looking_time, extract_pair_looking_time
 from gaze_pipeline.verification import verify_pair_results
-from main import SUPPORTED_ANALYSES
+from main import SUPPORTED_ANALYSES, resolve_analyses
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = without_descriptions(json.loads((ROOT / 'config.json').read_text(encoding='utf-8')))['rules']
@@ -115,7 +115,7 @@ class PairLookingTimeTests(unittest.TestCase):
             self.assertEqual(pairs.iloc[1].new_first_s, 8.)
             pd.testing.assert_frame_equal(wide, exported, check_dtype=False, atol=1e-9, rtol=0)
 
-    def test_deferred_analyses_cannot_be_selected_in_main(self):
+    def test_restored_analyses_resolve_prerequisites(self):
         original = json.loads((ROOT / 'config.json').read_text(encoding='utf-8'))
         paths = dict(data_root=ROOT.parent / 'data_pre',
                      order_file=ROOT.parent / 'data_pre/Gaze-Order.xlsx',
@@ -124,13 +124,19 @@ class PairLookingTimeTests(unittest.TestCase):
         test_root.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=test_root) as temporary:
             config_path = Path(temporary) / 'deferred.json'
-            for analysis in ['spatial_roi', 'proportions']:
+            for analysis in ['spatial_roi', 'proportions', 'group_event_comparison']:
                 with self.subTest(analysis=analysis):
                     requested = deepcopy(original)
                     requested['analyses'] = [analysis]
                     config_path.write_text(json.dumps(requested), encoding='utf-8')
-                    with self.assertRaisesRegex(ValueError, 'Unknown analysis name'):
-                        load_config(config_path, ROOT, SUPPORTED_ANALYSES, paths=paths)
+                    load_config(config_path, ROOT, SUPPORTED_ANALYSES, paths=paths)
+            self.assertEqual(resolve_analyses(['group_event_comparison']),
+                             ['looking_time','spatial_roi','proportions','group_event_comparison'])
+            self.assertEqual(resolve_analyses(['pair_looking_time']), ['looking_time','pair_looking_time'])
+            requested['analyses'] = ['unknown_analysis']
+            config_path.write_text(json.dumps(requested), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Unknown analysis name'):
+                load_config(config_path, ROOT, SUPPORTED_ANALYSES, paths=paths)
 
 
 if __name__ == '__main__':

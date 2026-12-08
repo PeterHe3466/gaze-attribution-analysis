@@ -48,7 +48,7 @@ The two top-level files are updated after a successful run. Each complete run co
 
 ## What the audit contains
 
-`audit.md` has three sections: actual run parameters; samples, missingness and exclusions; and early/delayed termination. Participant, trial and pair counts are reported separately.
+`audit.md` reports actual parameters; samples, missingness and exclusions; early/delayed termination; and, when selected, an additional exploratory ROI group/event comparison. Participant, trial and pair counts are reported separately.
 
 A recording that ends before the whole-screen nonlooking rule is observed is flagged as **possible early termination, review required**. A recording that continues after the rule triggers has a positive delay. Neither flag adds an automatic exclusion rule.
 
@@ -56,11 +56,13 @@ Delay is summed across trials. A separate descriptive probe compares observed ex
 
 ## Current extraction scope
 
-The pipeline extracts Test-phase whole-screen first/total looking time. `looking_time.py` supplies the existing across-pair averages; `pair_looking_time.py` also exports Pair 1 and Pair 2 separately. Fami files verify stimulus order. Track ROI and proportion modules are retained for later work but disconnected from `main.py`; pupil-change analysis, laboratory Pupillo preprocessing, inferential tests and plotting also remain outside this entry point.
+The pipeline extracts whole-screen first/total looking time, separate pair outcomes, track ROI dwell and object-side ROI proportions. Fami files verify stimulus order. The selected exploratory comparison module also exports group/event summaries, tests and figures. Pupil-change analysis and laboratory Pupillo preprocessing remain outside this entry point.
 
-`config.json` selects `looking_time` and `pair_looking_time` by default. The main CSV includes columns such as `pair1_new_total_s` and `pair2_old_first_s`, plus log10 values and metric-specific retention flags. Each run's details directory also contains `pair_looking_time_participants.csv` and `pair_looking_time_pairs.csv` (one row per participant/pair).
+`config.json` selects `looking_time`, `pair_looking_time`, `spatial_roi`, `proportions` and `group_event_comparison` by default. Only `main.py` needs to be run. Prerequisites are automatic. The complete CSV includes the original looking-time fields and new ROI/proportion fields.
 
-The whole-screen ROI, timing, validation and pair rules remain unchanged. Pair 1 = Test1-2 and Pair 2 = Test3-4. An incomplete first pair still prevents using the second; first and total looking use their own retention decisions. Unretained pair outcomes stay missing. Deferred track ROI/proportion settings remain documented in the configuration but are not used in the current run.
+The active proportion is object-side ROI time / (object-side ROI + empty-side ROI time). Ratios are calculated per trial before averaging same-event values per infant. New and Old are reveal events. ROI bounds are in `rules.track_rois`; permutation/interval settings are in `comparison`. The full specification is [docs/ROI_ANALYSIS.md](docs/ROI_ANALYSIS.md).
+
+The whole-screen timing, validation and pair rules remain unchanged. An incomplete first pair still prevents using the second; first and total looking use their own retention decisions. A zero ROI denominator can reduce proportion-eligible pairs without discarding the original time outcome. Read `group_event_comparison/comparison_report.md` inside the latest run's details directory for results and figures; the audit links to that directory. Comparisons are exploratory and do not automatically exclude data.
 
 ## Version control
 

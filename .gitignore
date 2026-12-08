@@ -6,6 +6,7 @@ data/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mplconfig/
 .test-tmp/
 .env
 .env.*

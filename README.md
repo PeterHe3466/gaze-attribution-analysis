@@ -2,7 +2,7 @@
 
 This project converts **post-processed, per-trial gaze CSVs** into analysis-ready participant tables. Its single entry point is `main.py`.
 
-The current entry point extracts Test-phase first/total whole-screen looking time, both averaged across retained pairs and separately for Pair 1 and Pair 2. Track ROI dwell and proportion analyses are deferred: their source files and settings are retained, but `main.py` does not import, execute or merge their results. Pupillo export, developer-provided pupil filtering, pupil-change analysis, inferential statistics and plotting remain outside this entry point. Familiarization files verify stimulus order, not familiarization outcomes.
+The current entry point extracts Test-phase first/total whole-screen looking time, separate Pair 1/Pair 2 outcomes, left/right track ROI dwell, and object-side ROI proportions. The exploratory comparison module summarizes infants by group and New/Old event, compares groups with permutation tests, and plots individual observations and bootstrap intervals. Pupillo export, developer-provided pupil filtering and pupil-change analysis remain outside this entry point. Familiarization files verify stimulus order, not familiarization outcomes.
 
 For a short introduction, see [START_HERE.md](START_HERE.md).
 
@@ -65,15 +65,16 @@ Required Test CSV columns: `frame_no`, `frame_time` (milliseconds), `filtered_ga
 | `gaze_pipeline/timing.py` | Historical first/total looking-time state machines |
 | `gaze_pipeline/looking_time.py` | Trial extraction and chronological complete-pair aggregation |
 | `gaze_pipeline/pair_looking_time.py` | Export Pair 1 and Pair 2 separately from existing trial durations and retention flags |
-| `gaze_pipeline/spatial_roi.py` | Deferred track ROI module, retained but disconnected from `main.py` |
-| `gaze_pipeline/proportions.py` | Deferred proportion module, retained but disconnected from `main.py` |
+| `gaze_pipeline/spatial_roi.py` | Left/right track dwell within accepted whole-screen looking segments |
+| `gaze_pipeline/proportions.py` | Per-trial object/empty ROI proportions and metric-specific pair aggregation |
+| `gaze_pipeline/group_event_comparison.py` | Infant-level group/event summaries, exploratory permutation tests and figures |
 | `gaze_pipeline/provenance.py` | Code/data hashes, Git state and environment records |
 | `gaze_pipeline/verification.py` | Result invariants and optional historical comparison |
 | `gaze_pipeline/audit.py` | Concise parameters/sample/exclusion/termination audit |
 | `gaze_pipeline/extra_exposure.py` | Descriptive post-stop screen-gaze estimates and Pair 1 to Pair 2 soft-review prompts |
 | `docs/PARAMETERS.md` | Optional supplement on fixed methodological conventions |
 
-The active dependency is `looking_time → pair_looking_time`. `config.json` selects both by default; selecting only `pair_looking_time` still runs its looking-time prerequisite. Selecting only `looking_time` exports the existing averages without separate-pair columns. Track ROI and proportion names are no longer accepted by this entry point. Their saved settings are not applied to the active extraction. The whole-screen validity ROI remains part of the established looking-time rules.
+The active dependencies are `group_event_comparison -> proportions -> spatial_roi -> looking_time`, and `pair_looking_time -> looking_time`. The default configuration selects all five modules. Selecting a later module runs its prerequisites automatically; selecting only `looking_time` retains a smaller extraction without ROI or statistical outputs. The original timing and whole-screen validity rules remain unchanged.
 
 To add an analysis, add a module, register/call it and merge its uniquely named outputs in `main.py`, and select it in a configuration. Avoid editing existing extraction modules unless intentionally changing their behavior.
 
@@ -107,7 +108,7 @@ Analysis output/
 
 The two top-level files are updated after a successful run. Complete per-run snapshots remain in `details/`; failed runs do not publish a new top-level result.
 
-- `analysis_ready.csv`: the combined participant table, one row per selected participant, with the existing whole-screen averages and the selected separate-pair columns. Current runs contain no track ROI or proportion columns; older complete runs remain in `details/`.
+- `analysis_ready.csv`: one row per selected participant, containing the original whole-screen and separate-pair values plus selected `spatial_*` and `prop_roi_total_*` features. The default configuration produces 115 columns; older complete runs remain in `details/`.
 - `audit.md`: actual parameters, participant/trial/pair inclusion and missingness, and IDs/trials with possible early or delayed recording ends. Possible early means the recording ended before the nonlooking stop rule was observed; it is a review flag, not a confirmed button press or new exclusion.
 
 Delay reporting uses **total observed positive delay**, summed across trials, both overall and per participant. Elapsed-delay ratios above 50% of summed individually valid trial total-looking time are descriptive context only, including valid but unpaired trials. Missing/invalid trial times are not replaced with zero; incomplete comparisons are labelled partial. Elapsed delay is not equivalent to extra looking or fatigue and is not the primary review criterion.
@@ -137,6 +138,15 @@ Within each `details/<run ID>/` snapshot:
 - `run_record.json`: success/failure, invocation, Python/package/platform versions, Git commit and dirty status, and output hashes.
 - `verification.json`: completed checks; historical comparisons appear only when explicitly requested.
 - `total_looking_segments.log`, `first_looking_segments.log`: detailed timing records.
+- `spatial_roi_trials.csv`, `spatial_roi_participants.csv`, `accepted_screen_looking_segments.csv`, `frame_roi_assignments.csv.gz`: ROI dwell and allocation diagnostics.
+- `proportions_roi_total_*.csv`: per-trial proportions, participant features and contributing-trial records.
+- `group_event_comparison/`: individual New/Old percentages, group means, paired event contrasts, all raw/Holm-adjusted tests, recorded methods, a readable comparison report and PNG/SVG/PDF figures.
+
+## Object-side ROI proportion
+
+The active proportion is **object-side ROI looking / (object-side ROI + empty-side ROI looking)**. It is not divided by total screen looking. Calculate each trial's ratio first, average retained same-event trials within each infant, and then weight infants equally in group summaries. Missing or zero denominators are unavailable; genuine zero numerators remain zero.
+
+The object side follows both the original stimulus side and the New/Old reveal event. Proportion eligibility retains the chronological complete-pair prefix, so an unavailable Pair 1 cannot be replaced with Pair 2. Statistical comparisons use original proportions, not log10 values, and do not act on the extra-exposure review flags. See [the ROI analysis specification](docs/ROI_ANALYSIS.md) for geometry, aggregation, the exploratory test family and assumptions. Resampling settings are documented in the root `comparison` block of `config.json`.
 
 Only runs with `run_record.json` reporting `status: success` are complete. A failed run's partial tables are diagnostic artifacts. A parameter-description document explains a rule; the run record and saved configuration establish which rule was actually used.
 
@@ -154,7 +164,7 @@ For the original configuration, optionally compare with the existing dated resul
 uv run --frozen --cache-dir .uv-cache python main.py --reference-root ../Codex
 ```
 
-This comparison checks the existing whole-screen participant/trial outputs; deferred track ROI and proportion results are not compared by `main.py`. It is for refactor verification, not a permanent dependency. Current inputs contain 58 participants; the historical tables contain 53. Historical checks cover overlapping participants only and explicitly count additional rows without a historical reference. All current participants undergo input and result checks, including agreement between pair exports, trial values and the existing across-pair means. If changing scientific parameters, do not expect historical comparisons to pass.
+This optional comparison checks whole-screen outputs and any selected ROI/proportion outputs against their historical reference tables. It is for refactor verification, not a permanent dependency. Historical checks cover overlapping participants and report additional rows without a reference. Legacy condition/group labels are normalized to CON/INT for this comparison. All current participants undergo input/result checks. If changing scientific parameters, do not expect historical comparisons to pass.
 
 ## Sharing and preservation
 
