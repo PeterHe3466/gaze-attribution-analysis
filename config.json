@@ -71,8 +71,8 @@
     },
     "test_pairs": [[1, 2], [3, 4]],
     "_description_test_pairs": "Test1-2 form Pair 1 and Test3-4 form Pair 2. Only this design is supported. Both New and Old events must be valid; an incomplete first pair cannot be bypassed to use the second.",
-    "condition_labels": {"Con": "CON", "Int": "INC"},
-    "_description_condition_labels": "Map Con/Int in inputs and the order reference to CON/INC output labels.",
+    "condition_labels": {"Con": "CON", "Int": "INT"},
+    "_description_condition_labels": "Map Con/Int in inputs and the order reference to CON/INT output labels.",
     "proportion_denominators": ["roi_total", "screen_total"],
     "_description_proportion_denominators": "Deferred proportion settings, preserved for later work and not used by main.py. roi_total divides ball/empty-location time by the sum of both track times; screen_total divides by accepted whole-screen total looking. Compute trial proportions before averaging the same event across complete valid pairs. Zero denominators yield missing proportions; true zero remains zero, log10(0) stays blank, and no pseudocount is added."
   }

@@ -27,7 +27,7 @@ All times below are milliseconds unless a column name ends in `_s`. Gaze positio
 | `track_rois.left` | X .077–.5, Y .65–.97 | Deferred setting, unused by main.py; left track X maximum excluded |
 | `track_rois.right` | X .5–.923, Y .65–.97 | Deferred setting, unused by main.py; right track X maximum included |
 | `test_pairs` | `[[1,2],[3,4]]` | Only this reviewed two-pair design is supported by version 0.1 |
-| `condition_labels` | Con→CON, Int→INC | Display labels for output tables; reference matching uses original values |
+| `condition_labels` | Con→CON, Int→INT | Display labels for output tables; reference matching uses original values |
 | `proportion_denominators` | roi_total, screen_total | Deferred setting, unused by main.py |
 
 ROI keys `x_min`, `x_max`, `y_min`, `y_max` are coordinate bounds. Track `x_max_inclusive` controls ownership of the right edge; all lower edges and Y upper edges are included. The shared X=.5 edge belongs to the right track only. Overlapping track ROIs are rejected.

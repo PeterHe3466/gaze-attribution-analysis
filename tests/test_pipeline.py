@@ -14,6 +14,7 @@ from gaze_pipeline.quality import clean_pupil_artifacts, check_validation_period
 from gaze_pipeline.spatial_roi import classify, interval_weights
 from gaze_pipeline.proportions import calculate_proportions, META
 from gaze_pipeline.timing import process_totalLT, process_firstLook
+from gaze_pipeline.verification import compare_table
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = without_descriptions(json.loads((ROOT/'config.json').read_text(encoding='utf-8')))['rules']
@@ -127,6 +128,23 @@ class SpatialAndRatioTests(unittest.TestCase):
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_legacy_reference_labels_match_current_int_groups(self):
+        test_root = ROOT/'.test-tmp'
+        test_root.mkdir(exist_ok=True)
+        actual = pd.DataFrame(dict(participant_id=['p1', 'p2', 'p3', 'p4'],
+                                   condition=['CON', 'INT', 'INT', 'INT'],
+                                   group=['8mo_CON', '12mo_INT', '12mo_INT', '12mo_INT'],
+                                   total_s=[1., 2., 3., 4.]))
+        legacy = actual.copy(deep=True)
+        legacy['condition'] = ['Con', 'Int', 'INC', 'INT']
+        legacy['group'] = ['8mo_CON', '12mo_INC', '12mo_INC', '12mo_INT']
+        with tempfile.TemporaryDirectory(dir=test_root) as temporary:
+            path = Path(temporary)/'legacy.csv'
+            legacy.to_csv(path, index=False)
+            self.assertTrue(compare_table(actual, path, ['participant_id'], normalize_condition=True)['passed'])
+            with self.assertRaises(ValueError):
+                compare_table(actual, path, ['participant_id'])
+
     def test_unknown_rule_and_overlapping_output_rejected(self):
         config = json.loads((ROOT/'config.json').read_text(encoding='utf-8'))
         test_root = ROOT/'.test-tmp'

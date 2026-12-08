@@ -81,8 +81,12 @@ def verify_pair_results(trials, people, pair_people):
 def compare_table(actual, reference_path, keys, ignored=(), normalize_condition=False):
     reference = pd.read_csv(reference_path)
     actual = actual.copy()
-    if normalize_condition and 'condition' in reference:
-        reference['condition'] = reference.condition.replace({'Con': 'CON', 'Int': 'INC'})
+    if normalize_condition:
+        # Normalize legacy reference labels without rewriting archived results.
+        if 'condition' in reference:
+            reference['condition'] = reference.condition.replace({'Con': 'CON', 'Int': 'INT', 'INC': 'INT'})
+        if 'group' in reference:
+            reference['group'] = reference.group.str.replace(r'_INC$', '_INT', regex=True)
     if 'participant_id' in keys:
         reference = reference[reference.participant_id.isin(actual.participant_id)]
         new_count = int((~actual.participant_id.isin(reference.participant_id)).sum())
