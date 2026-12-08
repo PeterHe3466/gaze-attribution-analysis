@@ -1,19 +1,20 @@
 # Start here
 
-This project uses one entry point, one configuration file and separate extraction modules. The source directory is `Demo Gaze attribution/Analysis`.
+This project uses one entry point, one configuration file and separate extraction modules. Open the `Analysis` source directory, beside `data_pre` and `Analysis output` under `Gaze attribution`.
 
 ## Run the pipeline
 
-Open PowerShell in this directory. A Python 3.12 virtual environment and its dependencies are already installed on this computer:
+Open PowerShell in this directory and create the locked Python 3.12 environment:
+
+```powershell
+uv sync --frozen --cache-dir .uv-cache
+uv run --frozen --cache-dir .uv-cache python main.py
+```
+
+After creating that environment, you can also run its Python directly:
 
 ```powershell
 .\.venv\Scripts\python.exe main.py
-```
-
-Alternatively, use the locked environment through uv:
-
-```powershell
-uv run --frozen --cache-dir .uv-cache python main.py
 ```
 
 Run only `main.py` for normal processing. Edit `INPUT_DIR`, `ORDER_FILE` and `OUTPUT_DIR` at the top of that file. The current input is `data_pre`; results are written to the separate `Analysis output` directory:
@@ -50,6 +51,8 @@ The two top-level files are updated after a successful run. Each complete run co
 `audit.md` has three sections: actual run parameters; samples, missingness and exclusions; and early/delayed termination. Participant, trial and pair counts are reported separately.
 
 A recording that ends before the whole-screen nonlooking rule is observed is flagged as **possible early termination, review required**. A recording that continues after the rule triggers has a positive delay. Neither flag adds an automatic exclusion rule.
+
+Delay is summed across trials. A separate descriptive probe compares observed extra screen looking during Pair 1 delays with Pair 1 formal total-looking time. A ratio strictly above 50% prompts review of retained Pair 2 only; it does not exclude data or diagnose fatigue. Missing tracking remains unknown. `pair1_pair2_exposure.csv` contains the ratios, coverage and separate pair outcomes. See the README for definitions and detailed records.
 
 ## Current extraction scope
 

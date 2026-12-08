@@ -15,9 +15,9 @@ from gaze_pipeline.provenance import git_state, environment, code_manifest, veri
 PROJECT_ROOT = Path(__file__).resolve().parent
 
 # ===== Edit input, order-reference and output paths here =====
-INPUT_DIR = Path(r"C:\Users\Peter\Documents\Syncthing Folder\Peter's Folder\KU course\ReproducibleQuantitativeDataAnalysis-2026\Demo Gaze attribution\data_pre")
+INPUT_DIR = Path(r"C:\Users\Peter\Documents\Research (shared)\Analyses&Results\Gaze attribution\data_pre")
 ORDER_FILE = INPUT_DIR / 'Gaze-Order.xlsx'
-OUTPUT_DIR = Path(r"C:\Users\Peter\Documents\Syncthing Folder\Peter's Folder\KU course\ReproducibleQuantitativeDataAnalysis-2026\Demo Gaze attribution\Analysis output")
+OUTPUT_DIR = Path(r"C:\Users\Peter\Documents\Research (shared)\Analyses&Results\Gaze attribution\Analysis output")
 # Analysis rules and their descriptions are in config.json beside this file.
 
 SUPPORTED_ANALYSES = {'looking_time', 'pair_looking_time'}

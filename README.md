@@ -17,13 +17,13 @@ uv sync --frozen --cache-dir .uv-cache
 uv run --frozen --cache-dir .uv-cache python main.py
 ```
 
-No virtual-environment activation or Git Bash is required. On this computer, `.venv` has already been installed and can also be used directly:
+No virtual-environment activation or Git Bash is required. After `uv sync` creates the environment, its Python can also be used directly:
 
 ```powershell
 .\.venv\Scripts\python.exe main.py
 ```
 
-Edit `INPUT_DIR`, `ORDER_FILE` and `OUTPUT_DIR` at the top of `main.py`. They currently read the existing `data_pre` inputs and write to the separate `Analysis output` directory. Paths are not stored in the JSON configuration.
+Edit `INPUT_DIR`, `ORDER_FILE` and `OUTPUT_DIR` at the top of `main.py`. The current local paths point to `Research (shared)/Analyses&Results/Gaze attribution`: `data_pre` supplies the inputs and `Analysis output` receives the results. The source repository is the sibling `Analysis` directory. Set these three paths for your own computer; paths are not stored in the JSON configuration.
 
 The root-level `config.json` contains the analysis settings and English explanations adjacent to each parameter. Fields beginning with `_description` are documentation and are ignored during calculation. To use an alternative settings file:
 
@@ -70,6 +70,7 @@ Required Test CSV columns: `frame_no`, `frame_time` (milliseconds), `filtered_ga
 | `gaze_pipeline/provenance.py` | Code/data hashes, Git state and environment records |
 | `gaze_pipeline/verification.py` | Result invariants and optional historical comparison |
 | `gaze_pipeline/audit.py` | Concise parameters/sample/exclusion/termination audit |
+| `gaze_pipeline/extra_exposure.py` | Descriptive post-stop screen-gaze estimates and Pair 1 to Pair 2 soft-review prompts |
 | `docs/PARAMETERS.md` | Optional supplement on fixed methodological conventions |
 
 The active dependency is `looking_time → pair_looking_time`. `config.json` selects both by default; selecting only `pair_looking_time` still runs its looking-time prerequisite. Selecting only `looking_time` exports the existing averages without separate-pair columns. Track ROI and proportion names are no longer accepted by this entry point. Their saved settings are not applied to the active extraction. The whole-screen validity ROI remains part of the established looking-time rules.
@@ -100,6 +101,8 @@ Analysis output/
       analysis_ready.csv
       audit.md
       ...component tables, manifests, logs and run records...
+  audit_updates/
+    <revision ID>/    Optional reporting-only revisions of an existing run
 ```
 
 The two top-level files are updated after a successful run. Complete per-run snapshots remain in `details/`; failed runs do not publish a new top-level result.
@@ -107,12 +110,27 @@ The two top-level files are updated after a successful run. Complete per-run sna
 - `analysis_ready.csv`: the combined participant table, one row per selected participant, with the existing whole-screen averages and the selected separate-pair columns. Current runs contain no track ROI or proportion columns; older complete runs remain in `details/`.
 - `audit.md`: actual parameters, participant/trial/pair inclusion and missingness, and IDs/trials with possible early or delayed recording ends. Possible early means the recording ended before the nonlooking stop rule was observed; it is a review flag, not a confirmed button press or new exclusion.
 
+Delay reporting uses **total observed positive delay**, summed across trials, both overall and per participant. Elapsed-delay ratios above 50% of summed individually valid trial total-looking time are descriptive context only, including valid but unpaired trials. Missing/invalid trial times are not replaced with zero; incomplete comparisons are labelled partial. Elapsed delay is not equivalent to extra looking or fatigue and is not the primary review criterion.
+
+The **extra-exposure probe** separately estimates on-screen looking after the stop-rule trigger, using the original post-processed gaze files and saved input checksums. Finite screen coordinates and a positive finite pupil marker are required. Sample intervals are clipped to the delay window and capped at one median sampling interval; there is no missing-gap repair, new 400-ms visit minimum, restarted stopping rule or final-frame padding. Missing/invalid tracking and unsupported sampling gaps remain unknown, not observed looking-away.
+
+The **primary review criterion is Pair 1 -> Pair 2**. Sum observed post-stop screen looking in Test1 and Test2, then divide by the sum of their two retained, valid formal total-looking durations. A ratio strictly above 50% suggests reviewing retained Pair 2 (Test3 and Test4) only. Pair 2 outcomes and Test3/Test4 exposure never determine this ratio. High ratios without usable Pair 2 outcomes are recorded separately. Exactly 50% is not flagged. The reference is exploratory, not a validated fatigue cutoff. No participant, trial, pair or analysis-ready value is removed or changed.
+
+This descriptive reference is `REVIEW_REFERENCE` in `gaze_pipeline/extra_exposure.py`; the probe JSON records its actual value. It is separate from the extraction and inclusion rules in `config.json`.
+
+No-stop-trigger or unavailable source windows are unassessed, not zero; all-unassessed Pair 1 exposure is missing. Partial observed sums and unknown gaze time are explicit. A partial observed sum can prompt review if it already exceeds the reference, while a low observed ratio does not establish low actual exposure. Both assessed windows can still have unknown gaze time. Pair-specific New/Old durations, New-minus-Old contrasts and Pair 2 minus Pair 1 changes are descriptive comparisons, not causal evidence or inferential tests. Earlier-trial cumulative fields and their legacy context flags remain secondary diagnostics only. Extra looking after the final Test cannot trigger review of earlier outcomes. Familiarization exposure, inter-trial gaps and actual displayed content during delay are not established by this probe.
+
 Within each `details/<run ID>/` snapshot:
 
 - `looking_time_trials.csv`, `looking_time_participants.csv`: existing trial decisions and participant averages.
 - `pair_looking_time_participants.csv`: separate pair outcomes in participant-wide format.
 - `pair_looking_time_pairs.csv`: one row per participant and pair, including missing outcomes and retention reasons; both pair slots are always represented.
 - `termination_trials.csv`, `excluded_or_missing_trials.csv`, `sample_status.csv`, `audit_summary.json`: detailed audit records.
+- `delay_looking_comparison.csv`: one row per participant, with summed delay, summed available total-looking time, trial coverage, delay/looking ratio and complete/partial review status. The Markdown audit highlights participants above the 50% threshold.
+- `pair1_pair2_exposure.csv`: primary Pair 1 exposure ratio, exposure coverage, Pair 2 soft-review status, separate pair outcomes and descriptive changes. All participants are retained in the table; unavailable outcomes remain missing.
+- `extra_exposure_trials.csv`: post-stop observed screen-looking estimates, outside-screen and unknown time, source checksums, and secondary cumulative earlier-trial diagnostics.
+- `extra_exposure_participants.csv`: session exposure totals and secondary context diagnostics; primary Pair 2 prompts are in `pair1_pair2_exposure.csv`.
+- `extra_exposure_probe.json`: definitions, source checks, legacy trial diagnostics and the primary `pair1_to_pair2` summary. Source/window errors are reported as unavailable; they do not exclude the analysis data.
 - `column_dictionary.json`: column name, type and source module; see `docs/PARAMETERS.md` for naming and scientific meaning.
 - `config_requested.json` and `config_resolved.json`: the exact requested settings and resolved input/output paths.
 - `input_manifest.json`, `code_manifest.json`: input and source SHA-256 checksums.
@@ -121,6 +139,8 @@ Within each `details/<run ID>/` snapshot:
 - `total_looking_segments.log`, `first_looking_segments.log`: detailed timing records.
 
 Only runs with `run_record.json` reporting `status: success` are complete. A failed run's partial tables are diagnostic artifacts. A parameter-description document explains a rule; the run record and saved configuration establish which rule was actually used.
+
+A reporting-only audit revision can reuse a preserved run's trial tables without rerunning extraction. Such a revision is identified explicitly in the updated audit, with revised summary/comparison files and a provenance record under `audit_updates/`. Original run snapshots and the analysis-ready CSV remain unchanged.
 
 ## Verify
 

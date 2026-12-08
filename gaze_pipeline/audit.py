@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 
 from .common import write_csv, write_json
+from .extra_exposure import extract_extra_exposure_probe
 
 
 def termination_table(trials, rules):
@@ -38,6 +39,41 @@ def termination_table(trials, rules):
     return pd.DataFrame(rows)
 
 
+def delay_looking_comparison(trials, terminations):
+    """Compare observed positive delays with summed valid trial looking times.
+
+    Use trial-level total looking, including individually valid unpaired trials,
+    rather than first looks or participant event means. Partial trial coverage is
+    explicit and cannot establish a complete four-trial comparison.
+    """
+    rows = []
+    for ident, block in trials.groupby('participant_id', sort=False):
+        endings = terminations[terminations.participant_id.eq(ident)]
+        delays = endings.loc[endings.status.eq('delayed_termination'), 'delay_s']
+        valid = block.validation_pass & block.total_status.eq('valid')
+        durations = block.loc[valid, 'total_s']
+        durations = durations[np.isfinite(durations) & durations.ge(0)]
+        total_looking = float(durations.sum(min_count=1))
+        total_delay = float(delays.sum())
+        complete = len(durations) == len(block)
+        assessable = np.isfinite(total_looking) and total_looking > 0
+        ratio = total_delay / total_looking if assessable else np.nan
+        above_half = bool(total_delay > 0.5 * total_looking) if assessable else None
+        status = ('not_assessed_no_positive_looking_time' if not assessable else
+                  ('above_half' if above_half else 'not_above_half') if complete else
+                  ('partial_above_half' if above_half else 'partial_not_above_half'))
+        rows.append(dict(participant_id=ident, age_months=int(block.age_months.iloc[0]),
+                         group=endings.group.iloc[0],
+                         expected_trial_count=len(block),
+                         trials_with_total_looking_time=len(durations),
+                         positive_delay_trial_count=len(delays),
+                         total_delay_s=total_delay, total_looking_time_s=total_looking,
+                         delay_looking_ratio=ratio,
+                         delay_exceeds_half_observed_looking_time=above_half,
+                         comparison_complete=complete, comparison_status=status))
+    return pd.DataFrame(rows)
+
+
 def _records(table):
     # pandas serializes NaN as JSON null and numpy scalars as native numbers.
     return json.loads(table.to_json(orient='records'))
@@ -60,6 +96,12 @@ def write_audit(trials, people, proportions, config, record, checks, output):
     terminations = termination_table(trials, rules)
     early = terminations[terminations.status.eq('possible_early_termination_review')]
     delayed = terminations[terminations.status.eq('delayed_termination')]
+    delay_comparison = delay_looking_comparison(trials, terminations)
+    above_half = delay_comparison[delay_comparison.delay_exceeds_half_observed_looking_time.eq(True)]
+    manifest_path = output / 'input_manifest.json'
+    source_manifest = json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.is_file() else None
+    exposure_trials, exposure_people, exposure_probe = extract_extra_exposure_probe(
+        trials, people, rules, output, data_root=config['paths']['data_root'], manifest=source_manifest)
     exclusions = trials[~trials.first_pair_retained | ~trials.total_pair_retained].copy()
     sample_status = people[['participant_id', 'age_months', 'group', 'first_pairs_retained', 'total_pairs_retained']].copy()
     proportion_reductions = []
@@ -108,17 +150,28 @@ def write_audit(trials, people, proportions, config, record, checks, output):
             'status_counts': {str(k): int(v) for k, v in terminations.status.value_counts().items()},
             'possible_early_trials': len(early), 'possible_early_participants': int(early.participant_id.nunique()),
             'delayed_trials': len(delayed), 'delayed_participants': int(delayed.participant_id.nunique()),
-            'maximum_delay_s': float(delayed.delay_s.max()) if len(delayed) else None,
+            'total_delay_s': float(delayed.delay_s.sum()),
             'median_delay_s': float(delayed.delay_s.median()) if len(delayed) else None,
             'note': 'Possible early = recording ends before the total-looking nonlooking rule is observed; review only. Delay = last recorded time minus observed rule-trigger time, including the wait for the rule. No new exclusions; no independent button-press timing.',
             'flagged_trials': _records(terminations[terminations.status.isin(['possible_early_termination_review', 'delayed_termination'])])
         },
+        'delay_vs_looking': {
+            'threshold_fraction': 0.5,
+            'participants_with_complete_trial_looking_times': int(delay_comparison.comparison_complete.sum()),
+            'participants_with_incomplete_trial_looking_times': int((~delay_comparison.comparison_complete).sum()),
+            'participants_above_half_complete': int(above_half.comparison_complete.sum()),
+            'participants_above_half_partial': int((~above_half.comparison_complete).sum()),
+            'note': 'Elapsed-delay context only, not a fatigue or visual-exposure measure. Sum observed positive trial delays and individually valid trial total_s values before pair averaging. Missing/invalid looking times are not zero-filled. Partial ratios apply only to available trials. These markers do not control exposure review or exclusion.',
+            'flagged_participants': _records(above_half)
+        },
+        'extra_exposure_probe': exposure_probe,
         'proportion_pair_reductions': proportion_reductions,
         'verification_passed': bool(checks.get('result_invariants_passed', False)),
         'excluded_or_missing_trials': _records(exclusions),
         'participant_status': _records(sample_status)
     }
     write_csv(terminations, output/'termination_trials.csv')
+    write_csv(delay_comparison, output/'delay_looking_comparison.csv')
     write_csv(exclusions, output/'excluded_or_missing_trials.csv')
     write_csv(sample_status, output/'sample_status.csv')
     write_csv(pd.DataFrame(proportion_reductions, columns=['denominator', 'participant_id', 'total_time_pairs', 'proportion_pairs']), output/'proportion_pair_reductions.csv')
@@ -193,16 +246,95 @@ def write_audit(trials, people, proportions, config, record, checks, output):
               'This does not confirm an early button press and does not automatically exclude the trial.', '',
               f'**Recording continued after the rule triggered: {len(delayed)} trials in {delayed.participant_id.nunique()} participants.** '
               'Delay = last recorded timestamp minus rule-trigger timestamp. The trigger already includes the wait for the nonlooking threshold; do not subtract that threshold again.']
+    lines += [f'Total positive delay across all assessed trials: {delayed.delay_s.sum():.3f} s.']
     if len(delayed):
-        lines += [f'Median positive delay: {delayed.delay_s.median():.3f} s; maximum: {delayed.delay_s.max():.3f} s.']
+        lines += [f'Median positive trial delay: {delayed.delay_s.median():.3f} s.']
     lines += ['', 'Flagged trials by participant; an em dash indicates no flag of that type.', '']
     flags = terminations[terminations.status.isin(['possible_early_termination_review', 'delayed_termination'])]
     rows = []
     for ident, block in flags.groupby('participant_id', sort=False):
         e = block[block.status.eq('possible_early_termination_review')]
         d = block[block.status.eq('delayed_termination')]
-        rows.append([ident, _trial_names(e), _trial_names(d), f'{d.delay_s.max():.3f}' if len(d) else '—'])
-    lines += _table(['Participant', 'Possible early-ending trials', 'Trials with positive delay', 'Maximum delay (s)'], rows) if rows else ['None.']
+        rows.append([ident, _trial_names(e), _trial_names(d), f'{d.delay_s.sum():.3f}'])
+    lines += _table(['Participant', 'Possible early-ending trials', 'Trials with positive delay', 'Total delay (s)'], rows) if rows else ['None.']
+    complete_flags = int(above_half.comparison_complete.sum())
+    partial_flags = int((~above_half.comparison_complete).sum())
+    lines += ['', '### Elapsed-delay ratio (descriptive context only)', '',
+              'Elapsed delay does not mean the infant was watching. The ratios below are descriptive context only; they are not fatigue evidence and are not used to exclude data or generate the extra-exposure review flags.',
+              'Total looking time is the sum of individually valid trial total-looking durations, before pair averaging; valid but unpaired trials are included. It is not first-looking time or the sum of participant event means.',
+              'The comparison uses all four trial slots when available. Missing or invalid trial durations are not replaced with zero. Partial comparisons describe available trials only and require review.', '',
+              f'**Participants with complete trial looking times and delay above 50%: {complete_flags}.** '
+              f'**Additional participants flagged on partial data: {partial_flags}.** '
+              'Exactly 50% is not flagged. These flags do not automatically exclude data.', '']
+    comparison_rows = []
+    for person in above_half.itertuples():
+        comparison_rows.append([person.participant_id, f'{person.total_delay_s:.3f}',
+                                f'{person.total_looking_time_s:.3f}',
+                                f'{person.trials_with_total_looking_time}/{person.expected_trial_count}',
+                                f'{person.delay_looking_ratio:.1%}',
+                                'Descriptive only' if person.comparison_complete else 'Partial data only'])
+    lines += _table(['Participant', 'Total delay (s)', 'Total looking time (s)', 'Trials with looking time',
+                     'Delay / looking time', 'Context marker'], comparison_rows) if comparison_rows else ['None.']
+    lines += ['', 'See `delay_looking_comparison.csv` for every participant, including those below the threshold and those with incomplete or unavailable looking times.']
+    lines += ['', '### Extra exposure probe (descriptive; no exclusions)', '',
+              '**All existing participants, trials and pair-retention decisions are preserved. This probe adds no automatic exclusion.**',
+              'The probe estimates on-screen looking after the observed stop-rule trigger until the recording ends. It uses finite on-screen coordinates and a positive finite pupil marker. Missing tracking is unknown, not observed looking-away; short missing gaps are not repaired for this probe.',
+              'Sample intervals use recorded timestamps, are capped at one median sample interval and receive no final-frame padding. The measure is a recorded-gaze proxy for extra visual exposure, not a fatigue measure. Recorded stimulus labels do not independently verify what was visible during the delayed segment.', '',
+              f'Across the Test-phase post-stop windows: **observed screen-looking estimate {exposure_probe["observed_extra_screen_looking_s"]:.3f} s**, '
+              f'tracked outside-screen time {exposure_probe["tracked_outside_screen_s"]:.3f} s, '
+              f'unknown gaze/sampling time **{exposure_probe["unknown_delay_gaze_s"]:.3f} s**.',
+              f'Observed extra looking followed by a later recorded Test trial: **{exposure_probe["extra_looking_before_later_recorded_test_s"]:.3f} s**. '
+              f'Observed extra looking after the last recorded Test trial: **{exposure_probe["extra_looking_after_last_recorded_test_s"]:.3f} s**; this is never used to flag earlier outcomes.', '',
+              '**Primary probe: Pair 1 -> Pair 2.** Pair 1 is Test1 + Test2; Pair 2 is Test3 + Test4. '
+              'Sum observed post-stop screen looking in Pair 1 and divide by the sum of its two retained, valid formal total-looking times. '
+              'If this ratio is strictly greater than 50% and Pair 2 is retained, suggest reviewing Pair 2 only. '
+              'Exactly 50% is not flagged. Pair 2 looking times and Test3/Test4 delays do not determine the ratio.',
+              'This reference is exploratory, not a validated fatigue cutoff. A prompt recommends checking the recording or running a separately labelled sensitivity analysis; it does not remove any data.', '']
+    pair_probe = exposure_probe['pair1_to_pair2']
+    lines += [f'**Pair 2 soft-review prompts: {pair_probe["pair2_review_suggested"]} participants.** '
+              f'Both total-looking pairs are retained for {pair_probe["both_pairs_retained"]} participants; '
+              f'{pair_probe["pair2_outcome_unavailable"]} have no retained Pair 2 outcome.',
+              f'Both Pair 1 post-stop windows are assessed for {pair_probe["pair1_exposure_windows_assessed"]} participants. '
+              'An assessed window can still contain unknown tracking time. No stop trigger means extra exposure is unassessed, not zero. '
+              'A partial observed sum can trigger soft review if it already exceeds 50%; a low observed ratio does not rule out unobserved exposure.', '']
+    exposure_rows = []
+    for pair in pair_probe['flagged_pairs']:
+        exposure_rows.append([pair['participant_id'],
+                              f'{pair["pair1_observed_extra_screen_looking_s"]:.3f}',
+                              f'{pair["pair1_formal_looking_s"]:.3f}',
+                              f'{pair["pair1_extra_to_formal_looking_ratio"]:.1%}',
+                              f'{pair["pair1_unknown_delay_gaze_s"]:.3f}',
+                              f'{pair["pair1_assessed_poststop_trial_count"]}/2', 'Review Pair 2; retain data'])
+    lines += _table(['Participant', 'Pair 1 extra looking (s)', 'Pair 1 formal looking (s)',
+                     'Extra / formal', 'Pair 1 unknown delay gaze (s)', 'Assessed windows', 'Action'], exposure_rows) if exposure_rows else ['None; keep all existing data.']
+    if pair_probe['flagged_pairs']:
+        lines += ['', 'Descriptive outcomes for the review cases (not evidence of fatigue or a causal exposure effect):', '']
+        lines += _table(['Participant', 'Pair 1 formal looking (s)', 'Pair 2 formal looking (s)',
+                         'Pair 1 New - Old (s)', 'Pair 2 New - Old (s)'],
+                        [[p['participant_id'], f'{p["pair1_formal_looking_s"]:.3f}',
+                          f'{p["pair2_formal_looking_s"]:.3f}', f'{p["pair1_new_minus_old_s"]:.3f}',
+                          f'{p["pair2_new_minus_old_s"]:.3f}'] for p in pair_probe['flagged_pairs']])
+    if pair_probe['high_ratio_without_pair2']:
+        lines += ['', 'High observed Pair 1 ratios without a retained Pair 2 outcome:', '']
+        lines += _table(['Participant', 'Pair 1 extra looking (s)', 'Pair 1 formal looking (s)', 'Extra / formal', 'Action'],
+                        [[p['participant_id'], f'{p["pair1_observed_extra_screen_looking_s"]:.3f}',
+                          f'{p["pair1_formal_looking_s"]:.3f}', f'{p["pair1_extra_to_formal_looking_ratio"]:.1%}',
+                          'No usable Pair 2 comparison; retain existing Pair 1 data']
+                         for p in pair_probe['high_ratio_without_pair2']])
+    end_only = exposure_people[exposure_people.descriptive_ratio_above_half
+                               & exposure_people.extra_looking_before_later_recorded_test_s.eq(0)]
+    if len(end_only):
+        lines += ['', 'High session-level ratios with observed extra looking only after the final recorded Test:', '']
+        lines += _table(['Participant', 'Observed extra looking (s)', 'Before a later recorded Test (s)', 'After last recorded Test (s)', 'Action'],
+                        [[p.participant_id, f'{p.observed_extra_screen_looking_s:.3f}',
+                          f'{p.extra_looking_before_later_recorded_test_s:.3f}',
+                          f'{p.extra_looking_after_last_recorded_test_s:.3f}', 'Descriptive only; keep data']
+                         for p in end_only.itertuples()])
+    lines += ['', f'Checksum-verified post-stop source files: {exposure_probe["source_files_verified"]}; '
+              f'unassessed source/window errors: {exposure_probe["source_or_window_errors"]}.',
+              'The probe covers Test-phase recordings only; it does not measure inter-trial gaps or familiarization exposure. Partial coverage is explicit and is not an exclusion rule.',
+              'See `pair1_pair2_exposure.csv` for every participant, including Pair 1 exposure coverage, both pairs\' total-looking sums, separate New/Old values, New-minus-Old contrasts and Pair 2 minus Pair 1 changes. These comparisons are descriptive; no inferential test or exclusion is added.',
+              'The earlier-trial cumulative fields and legacy context flags in `extra_exposure_trials.csv` remain secondary diagnostics; they do not determine the primary Pair 2 prompt. `extra_exposure_participants.csv` retains session totals; `extra_exposure_probe.json` defines the primary `pair1_to_pair2` prompt and source checks.']
     unassessed = terminations[terminations.status.str.startswith('not_assessed')]
     lines += ['', 'Missing trials, failed validation, absent measurement frames and configured measurement caps are reported as unassessed rather than as having no early/delayed ending.',
               f'Unassessed status counts: `{json.dumps(unassessed.status.value_counts().to_dict(), ensure_ascii=False)}`.',
