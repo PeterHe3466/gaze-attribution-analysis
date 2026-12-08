@@ -1,6 +1,5 @@
 """Exploratory infant-level object-ROI comparisons; never changes extraction."""
 import hashlib
-from itertools import combinations
 import json
 from math import comb
 
@@ -10,10 +9,12 @@ import scipy
 from scipy.stats import permutation_test
 
 from .common import require, write_csv, write_json
+from .configuration import DEFAULT_COMPARISON
 
 OUTCOMES = ['New', 'Old', 'New_minus_Old']
-TEST_COLUMNS = ['test_id', 'kind', 'outcome', 'group_a', 'group_b', 'n_by_group',
-                'statistic', 'effect_pp', 'p_raw', 'permutations_used', 'exact', 'status']
+TEST_COLUMNS = ['test_id', 'contrast_name', 'scope', 'outcome', 'group_a', 'group_b', 'n_by_group',
+                'statistic', 'effect_pp', 'effect_ci_low_pp', 'effect_ci_high_pp', 'p_raw',
+                'permutations_used', 'exact', 'status', 'rng_key']
 
 
 def keyed_rng(seed, key):
@@ -73,7 +74,10 @@ def mean_difference(a, b, axis=-1):
 
 
 def permutation_comparison(samples, settings, key, *, omnibus=False):
-    if len(samples) < 2 or any(len(sample) < 2 for sample in samples):
+    if len(samples) < 2:
+        return dict(statistic=np.nan, p_raw=np.nan, permutations_used=0, exact=False,
+                    status='not_assessed_fewer_than_two_groups')
+    if any(len(sample) < 2 for sample in samples):
         return dict(statistic=np.nan, p_raw=np.nan, permutations_used=0, exact=False,
                     status='not_assessed_fewer_than_two_infants_in_a_group')
     partitions, remaining = 1, sum(map(len, samples))
@@ -99,11 +103,24 @@ def bootstrap_mean(values, settings, key):
     return tuple(np.quantile(distribution, [settings['alpha']/2, 1-settings['alpha']/2]))
 
 
+def bootstrap_difference(a, b, settings, key):
+    if len(a)<2 or len(b)<2:
+        return np.nan, np.nan
+    rng=keyed_rng(settings['random_seed'],key)
+    ia=rng.integers(0,len(a),size=(settings['bootstrap_resamples'],len(a)))
+    ib=rng.integers(0,len(b),size=(settings['bootstrap_resamples'],len(b)))
+    difference=a[ia].mean(axis=1)-b[ib].mean(axis=1)
+    return tuple(np.quantile(difference,[settings['alpha']/2,1-settings['alpha']/2]))
+
+
 def calculate_comparisons(subjects, settings):
     groups = subjects[['group','age_months','condition']].drop_duplicates().sort_values(['age_months','condition'])
     require(groups.group.is_unique, 'Group label maps to multiple cohorts')
     labels = groups.group.tolist()
     summaries, tests = [], []
+    contrasts=settings.get('contrasts',DEFAULT_COMPARISON['contrasts'])
+    adjustment=settings.get('p_value_adjustment','none')
+    require(adjustment in {'none','holm'}, 'Unknown p-value adjustment')
     for outcome in OUTCOMES:
         samples = []
         for group in labels:
@@ -117,21 +134,40 @@ def calculate_comparisons(subjects, settings):
                                   sd=100*float(values.std(ddof=1)) if len(values)>1 else np.nan,
                                   median=100*float(np.median(values)) if len(values) else np.nan,
                                   ci_low=100*float(low), ci_high=100*float(high)))
-        key = f'omnibus:{outcome}'
-        result = permutation_comparison(samples, settings, key, omnibus=True)
-        tests.append(dict(test_id=key, kind='omnibus', outcome=outcome, group_a='all_groups', group_b='',
-                          n_by_group=json.dumps(dict(zip(labels, map(len, samples)))), effect_pp=np.nan, **result))
-        for a, b in combinations(range(len(labels)), 2):
-            key = f'pairwise:{outcome}:{labels[a]}:{labels[b]}'
-            result = permutation_comparison([samples[a], samples[b]], settings, key)
-            effect = (samples[a].mean()-samples[b].mean())*100 if len(samples[a]) and len(samples[b]) else np.nan
-            tests.append(dict(test_id=key, kind='pairwise', outcome=outcome, group_a=labels[a], group_b=labels[b],
-                              n_by_group=json.dumps({labels[a]:len(samples[a]), labels[b]:len(samples[b])}),
-                              effect_pp=float(effect), **result))
+        by_group=dict(zip(labels,samples))
+        for contrast in contrasts:
+            a,b=contrast['group_a'],contrast['group_b']
+            # Keep the original data ordering and keyed stream even when the
+            # requested display direction is reversed. Raw p-values are stable.
+            ca,cb=sorted([a,b],key=lambda label:(labels.index(label) if label in labels else len(labels),label))
+            av,bv=by_group.get(ca,np.array([],dtype=float)),by_group.get(cb,np.array([],dtype=float))
+            key=f'pairwise:{outcome}:{ca}:{cb}'
+            result=permutation_comparison([av,bv],settings,key)
+            sign=1 if a==ca else -1
+            result['statistic']*=sign
+            if a not in by_group or b not in by_group:
+                result['status']='not_assessed_missing_group'
+            effect=sign*(av.mean()-bv.mean())*100 if len(av) and len(bv) else np.nan
+            low,high=bootstrap_difference(av,bv,settings,f'effect_ci:{outcome}:{ca}:{cb}')
+            low,high=(100*low,100*high) if sign==1 else (-100*high,-100*low)
+            tests.append(dict(test_id=f'{contrast["name"]}:{outcome}',contrast_name=contrast['name'],
+                              scope='event_comparison' if outcome in ['New','Old'] else 'supporting_event_contrast',
+                              outcome=outcome,group_a=a,group_b=b,
+                              n_by_group=json.dumps({a:len(by_group.get(a,[])),b:len(by_group.get(b,[]))}),
+                              effect_pp=float(effect),effect_ci_low_pp=float(low),effect_ci_high_pp=float(high),
+                              rng_key=key,**result))
     results = pd.DataFrame(tests, columns=TEST_COLUMNS)
-    results['p_holm'] = holm_adjust(results.p_raw)
-    results['reject_holm'] = results.p_holm.le(settings['alpha']) & results.status.eq('assessed')
-    results['holm_family_size'] = len(results)
+    results['p_value_adjustment']=adjustment
+    results['p_adjusted']=np.nan
+    results['p_reported']=results.p_raw.copy()
+    results['comparison_family_size']=0
+    for _,indices in results.groupby('scope',sort=False).groups.items():
+        results.loc[indices,'comparison_family_size']=len(indices)
+        if adjustment=='holm':
+            adjusted=holm_adjust(results.loc[indices,'p_raw'])
+            results.loc[indices,'p_adjusted']=adjusted
+            results.loc[indices,'p_reported']=adjusted
+    results['below_alpha']=results.p_reported.le(settings['alpha']) & results.status.eq('assessed')
     return pd.DataFrame(summaries), results, labels
 
 
@@ -182,43 +218,54 @@ def records(table):
 
 
 def extract_group_event_comparison(proportions, settings, output):
+    settings={**DEFAULT_COMPARISON,**settings}
     output.mkdir(parents=True, exist_ok=True)
     subjects, events = participant_tables(proportions)
     summaries, tests, labels = calculate_comparisons(subjects, settings)
     write_csv(subjects, output/'participant_contrasts.csv')
     write_csv(events, output/'participant_events.csv')
     write_csv(summaries, output/'group_event_summary.csv')
-    write_csv(tests[tests.kind.eq('omnibus')], output/'omnibus_tests.csv')
-    write_csv(tests[tests.kind.eq('pairwise')], output/'pairwise_comparisons.csv')
+    event_tests=tests[tests.scope.eq('event_comparison')]
+    supporting=tests[tests.scope.eq('supporting_event_contrast')]
+    write_csv(event_tests, output/'specified_event_comparisons.csv')
+    write_csv(supporting, output/'supporting_event_contrasts.csv')
+    write_csv(tests, output/'pairwise_comparisons.csv')
     plot_results(subjects, summaries, labels, settings, output)
     methods = dict(status='exploratory', denominator='ball_ROI / (ball_ROI + empty_ROI)',
                    aggregation='Trial ratios before same-event participant means; complete proportion-pair prefix; zero denominator missing; no pseudocount.',
                    statistical_unit='One independent infant per group; New and Old paired within infant; no frame/trial pooling.',
                    outcomes=OUTCOMES, settings=settings,
-                   omnibus='Independent-label permutation of between-group sum of squares, upper tail.',
+                   contrasts=settings['contrasts'],
                    pairwise='Independent-label permutation of signed difference in means; SciPy two-sided convention (twice the smaller tail). Effects are group_a minus group_b in percentage points.',
                    interaction='Between-group comparisons of each infant\'s New minus Old contrast; preserves event pairing.',
-                   multiplicity=f'One Holm family containing all {len(tests)} planned omnibus and pairwise tests across all three outcomes; unavailable tests occupy p=1 slots but remain missing in exports.',
-                   uncertainty='Participant percentile-bootstrap confidence intervals for group means; nominal 1-alpha coverage, not multiplicity adjusted.',
-                   limitations='Exploratory, not a preregistered confirmatory model. Independent-label tests require independent infants and exchangeable group labels under the distributional null. Cohort comparisons do not separate age and condition in a design missing age-by-condition cells and are not causal estimates. No exposure flag automatically excludes data.',
+                   reporting_scope='Configured group contrasts for New and Old, with paired New-minus-Old comparisons in a separate supporting section. No pooled three-group omnibus or mixed age-and-condition pair is automatically included.',
+                   multiplicity=('Unadjusted p-values are reported for each specified comparison. No familywise error control is claimed across the multiple contrasts/outcomes.'
+                                 if settings['p_value_adjustment']=='none' else
+                                 'Holm adjustment within the event-comparison family and, separately, the supporting event-contrast family; unavailable tests occupy p=1 slots.'),
+                   reporting_history='The comparison scope and unadjusted reporting preference were clarified by the user after the initial ROI exploration. This record does not establish preregistration or prior specification; consult the original study protocol. The earlier pooled-Holm analysis remains in its original snapshot.',
+                   uncertainty='Participant percentile-bootstrap intervals for group means and independent-group mean differences; nominal 1-alpha coverage, not multiplicity adjusted. Bootstrap intervals do not invert the permutation tests and can differ near a threshold.',
+                   limitations='Exploratory implementation; consult the original protocol for prior specification. Independent-label tests require independent infants and exchangeable group labels under the distributional null. The CON contrast holds condition fixed and the 12-month contrast holds age fixed. Missing age-by-condition cells prevent a full factorial interaction analysis; these comparisons are not causal estimates. No exposure flag automatically excludes data.',
                    missingness='All infants remain in participant exports. Unavailable proportions are excluded only from the corresponding descriptive statistic/test, never replaced with zero.',
                    random_streams='SHA-256 keyed NumPy SeedSequence streams; data sorted by participant_id.',
                    scipy_version=scipy.__version__,
                    sources=['https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html',
-                            'https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html'])
+                            'https://www.graphpad.com/support/faqid/1092/'])
     write_json(output/'methods.json',methods)
     summary = dict(settings=settings, denominator='ball / (ball + empty)', groups=labels,
                    participants=len(subjects), participants_available=int(subjects.New.notna().sum()),
-                   test_family_size=len(tests), significant_holm_tests=int(tests.reject_holm.sum()),
-                   descriptive=records(summaries), omnibus=records(tests[tests.kind.eq('omnibus')]),
-                   pairwise=records(tests[tests.kind.eq('pairwise')]),
+                   specified_test_count=len(tests),event_comparison_count=len(event_tests),supporting_event_contrast_count=len(supporting),
+                   p_value_adjustment=settings['p_value_adjustment'],
+                   event_comparisons_below_alpha=int(event_tests.below_alpha.sum()),
+                   supporting_contrasts_below_alpha=int(supporting.below_alpha.sum()),
+                   descriptive=records(summaries),event_comparisons=records(event_tests),
+                   supporting_event_contrasts=records(supporting),pairwise=records(tests),
                    verification=dict(passed=True, unique_infants=subjects.participant_id.is_unique,
                                      two_event_rows_per_infant=len(events)==2*len(subjects),
                                      ratios_in_range=bool(events.ball_proportion.dropna().between(0,1).all()),
                                      unavailable_not_zero_filled=True))
     require(all(summary['verification'].values()), 'Group/event verification failed')
     write_json(output/'summary.json',summary)
-    lines = ['# Exploratory object-side ROI comparison', '',
+    lines = ['# Specified object-side ROI comparisons', '',
              '**Proportion = looking to the object-containing ROI / (object ROI + empty ROI).**',
              'Each trial is divided first; retained same-event trial proportions are then averaged within each infant. Group means weight infants equally. New and Old are reveal events, not fixed left/right locations.', '',
              f'Available infants: {summary["participants_available"]} of {len(subjects)}. All infants remain in the participant exports.', '',
@@ -226,16 +273,17 @@ def extract_group_event_comparison(proportions, settings, output):
              '| Group | Outcome | n | Mean | Nominal CI | Unit |', '| --- | --- | --- | --- | --- | --- |']
     for row in summaries.itertuples():
         lines.append(f'| {row.group} | {row.outcome} | {row.n_available} | {row.mean:.2f} | {row.ci_low:.2f} to {row.ci_high:.2f} | {row.unit} |')
-    lines += ['', '## Exploratory tests', '',
-              f'All {len(tests)} omnibus/pairwise tests form one Holm family. The New_minus_Old outcome tests whether the within-infant event contrast differs across groups. No trial is an independent replicate of the same infant.', '',
-              '| Test | Effect (pp; A minus B) | Raw p | Holm p |', '| --- | --- | --- | --- |']
-    for row in tests.itertuples():
-        effect = f'{row.effect_pp:.2f}' if np.isfinite(row.effect_pp) else 'not applicable'
-        lines.append(f'| {row.test_id} | {effect} | {row.p_raw:.6f} | {row.p_holm:.6f} |')
+    for title,table in [('Specified New/Old comparisons',event_tests),('Supporting comparisons of paired New-minus-Old differences',supporting)]:
+        lines += ['', '## '+title, '',
+                  f'Reported p-value policy: **{settings["p_value_adjustment"]}**. Effects are group A minus group B; pp means percentage points. No trial is an independent replicate of an infant.', '',
+                  '| Contrast | Event/outcome | Group A | Group B | Effect (pp) | Nominal effect CI | Raw p | Reported p |',
+                  '| --- | --- | --- | --- | --- | --- | --- | --- |']
+        for row in table.itertuples():
+            lines.append(f'| {row.contrast_name} | {row.outcome} | {row.group_a} | {row.group_b} | {row.effect_pp:.2f} | {row.effect_ci_low_pp:.2f} to {row.effect_ci_high_pp:.2f} | {row.p_raw:.6f} | {row.p_reported:.6f} |')
     lines += ['', '![Object-side ROI comparison](object_roi_group_event.png)', '',
-              '## Interpretation and reproducibility', '', methods['limitations'], '', methods['uncertainty'], '',
-              'Permutation settings and keyed random streams are recorded in methods.json. Tables preserve raw and adjusted p-values and exact/Monte Carlo status. A nonsignificant result is not evidence that the groups are equivalent.', '',
+              '## Interpretation and reproducibility', '', methods['multiplicity'],'',methods['reporting_history'],'',methods['limitations'], '', methods['uncertainty'], '',
+              'Permutation settings and keyed random streams are recorded in methods.json. Raw p-values are not changed by switching the reporting policy. A significant comparison in one event and a nonsignificant one in the other do not establish an event interaction; inspect the supporting difference comparisons directly. A nonsignificant result is not evidence of group equivalence.', '',
               '[SciPy permutation-test definition](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html); '
-              '[Holm correction reference](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html).', '']
+              '[Specified comparisons and multiplicity](https://www.graphpad.com/support/faqid/1092/).', '']
     (output/'comparison_report.md').write_text('\n'.join(lines),encoding='utf-8')
     return summary

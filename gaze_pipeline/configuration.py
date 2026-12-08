@@ -6,7 +6,10 @@ from pathlib import Path
 from .common import require
 
 SUPPORTED_ANALYSES = {'looking_time', 'pair_looking_time', 'spatial_roi', 'proportions', 'group_event_comparison'}
-DEFAULT_COMPARISON = dict(permutation_resamples=19999, bootstrap_resamples=5000, random_seed=20261208, alpha=0.05)
+DEFAULT_COMPARISON = dict(permutation_resamples=19999, bootstrap_resamples=5000, random_seed=20261208, alpha=0.05,
+                          p_value_adjustment='none', contrasts=[
+                              dict(name='CON_age', group_a='12mo_CON', group_b='8mo_CON'),
+                              dict(name='12mo_condition', group_a='12mo_CON', group_b='12mo_INT')])
 
 
 def without_descriptions(value):
@@ -62,10 +65,24 @@ def load_config(path, project_root, supported_analyses=None, *, paths):
         require('roi_total' in denominators, 'Group/event comparisons require roi_total: ball / (ball + empty)')
     config.setdefault('comparison', deepcopy(DEFAULT_COMPARISON))
     comparison = config['comparison']
+    require(isinstance(comparison, dict), 'comparison must be an object')
+    for key in ['p_value_adjustment','contrasts']:
+        comparison.setdefault(key, deepcopy(DEFAULT_COMPARISON[key]))
     require(set(comparison) == set(DEFAULT_COMPARISON), 'Unknown or missing comparison setting')
     for key in ['permutation_resamples', 'bootstrap_resamples', 'random_seed']:
         require(type(comparison[key]) is int and comparison[key] >= (0 if key == 'random_seed' else 1), f'{key} must be a nonnegative seed or positive resample count')
     require(type(comparison['alpha']) in (int, float) and math.isfinite(comparison['alpha']) and 0 < comparison['alpha'] < 1, 'comparison alpha must be between zero and one')
+    require(comparison['p_value_adjustment'] in {'none','holm'}, 'Select none or holm for p_value_adjustment')
+    contrasts = comparison['contrasts']
+    require(isinstance(contrasts,list) and bool(contrasts), 'Specify at least one group contrast')
+    names, pairs = [], []
+    for contrast in contrasts:
+        require(isinstance(contrast,dict) and set(contrast)=={'name','group_a','group_b'}, 'Each contrast needs name, group_a and group_b')
+        require(all(isinstance(value,str) and bool(value.strip()) for value in contrast.values()), 'Contrast labels must be nonempty strings')
+        require(contrast['group_a'] != contrast['group_b'], 'A contrast requires two different groups')
+        names.append(contrast['name'])
+        pairs.append(frozenset([contrast['group_a'],contrast['group_b']]))
+    require(len(names)==len(set(names)) and len(pairs)==len(set(pairs)), 'Duplicate contrast names or group pairs')
     selection = config['selection']
     require(set(selection) == {'ages_months', 'participants'}, 'Unknown selection setting')
     require(bool(selection['ages_months']) and all(type(a) is int and a > 0 for a in selection['ages_months']), 'Select positive integer ages')

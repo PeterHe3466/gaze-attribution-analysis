@@ -90,6 +90,38 @@ def _table(headers, rows):
         '| '+' | '.join(cell(v) for v in row)+' |' for row in rows]
 
 
+def comparison_audit_lines(comparison, comparison_directory, revision_note=None):
+    """Render a comparison section without rerunning extraction or other audits."""
+    def display(value,digits=2):
+        return f'{value:.{digits}f}' if value is not None else 'unavailable'
+    lines=['', '## 4. Object-side ROI specified group comparisons', '',
+           '**Ball proportion = object-side ROI looking / (object-side ROI + empty-side ROI looking).** '
+           'Trial ratios are calculated before averaging retained same-event trials within each infant. Group summaries weight infants equally.',
+           f'Available infants: {comparison["participants_available"]} of {comparison["participants"]}. '
+           'Zero denominators are missing; genuine zero proportions remain zero. Complete-pair prefix rules and exposure-review status do not change.', '',
+           f'**Reported p-value adjustment: {comparison["p_value_adjustment"]}.** '
+           f'The report contains {comparison["event_comparison_count"]} specified New/Old comparisons and '
+           f'{comparison["supporting_event_contrast_count"]} supporting paired event-contrast comparisons. '
+           'Unadjusted p-values apply per comparison and do not claim familywise error control across the report. '
+           'Nominal bootstrap intervals are not simultaneous intervals.', '']
+    if revision_note:
+        lines += [revision_note,'']
+    lines += _table(['Group','Outcome','Infants','Mean','Nominal CI','Unit'],
+                    [[r['group'],r['outcome'],r['n_available'],display(r['mean']),
+                      f'{display(r["ci_low"])} to {display(r["ci_high"])}',r['unit']] for r in comparison['descriptive']])
+    for title,key in [('Specified New/Old comparisons','event_comparisons'),
+                      ('Supporting New-minus-Old comparisons','supporting_event_contrasts')]:
+        lines += ['', title+':','']
+        lines += _table(['Contrast','Outcome','Group A','Group B','A minus B (pp)','Nominal effect CI','Reported p'],
+                        [[r['contrast_name'],r['outcome'],r['group_a'],r['group_b'],display(r['effect_pp']),
+                          f'{display(r["effect_ci_low_pp"])} to {display(r["effect_ci_high_pp"])}',
+                          display(r['p_reported'],6)] for r in comparison[key]])
+    lines += ['', 'A significant result in one event and a nonsignificant one in the other do not establish an event interaction. '
+              'Inspect the supporting comparisons of New-minus-Old directly. A nonsignificant result does not establish equivalence.',
+              f'Full tables, declared settings, methods and figure: `{comparison_directory}/`. Start with `comparison_report.md`.', '']
+    return lines
+
+
 def write_audit(trials, people, proportions, config, record, checks, output, *, comparison_summary=None):
     rules = config['rules']
     present = trials.source.notna()
@@ -345,26 +377,6 @@ def write_audit(trials, people, proportions, config, record, checks, output, *, 
               'See `termination_trials.csv` for every trial\'s status, rule-trigger time, recording end, delay and inclusion flags.',
               'This audit adds no early/delay exclusion rule and does not alter extracted looking times. File hashes, environment and numerical checks are in `run_record.json` and `verification.json`.', '']
     if comparison_summary is not None:
-        comparison = comparison_summary
-        def display(value, digits=2):
-            return f'{value:.{digits}f}' if value is not None else 'unavailable'
-        lines += ['', '## 4. Exploratory object-side ROI group/event comparison', '',
-                  '**Ball proportion = object-side ROI looking / (object-side ROI + empty-side ROI looking).** '
-                  'Trial ratios are calculated before averaging retained same-event trials within each infant. Group summaries weight infants equally.',
-                  f'Available infants: {comparison["participants_available"]} of {comparison["participants"]}. '
-                  'Zero denominators are missing; genuine zero proportions remain zero. Complete-pair prefix rules still apply. '
-                  'The statistical comparison does not change inclusion or act on extra-exposure review flags.', '',
-                  f'All {comparison["test_family_size"]} planned omnibus/pairwise tests across New, Old and paired New-minus-Old contrasts share one Holm family. '
-                  'Intervals are nominal participant-bootstrap intervals, not simultaneous intervals. Comparisons are exploratory and do not separate age from condition in an incomplete factorial design.', '']
-        lines += _table(['Group', 'Outcome', 'Infants', 'Mean', 'Nominal CI', 'Unit'],
-                        [[r['group'], r['outcome'], r['n_available'], display(r['mean']),
-                          f'{display(r["ci_low"])} to {display(r["ci_high"])}', r['unit']] for r in comparison['descriptive']])
-        lines += ['', 'Omnibus comparisons across the observed groups:', '']
-        lines += _table(['Outcome', 'Raw p', 'Holm p'],
-                        [[r['outcome'], display(r['p_raw'],6), display(r['p_holm'],6)] for r in comparison['omnibus']])
-        lines += ['', f'Full tables, pairwise effects, methods and figure: `details/{record["run_id"]}/group_event_comparison/`.',
-                  'Start with `comparison_report.md`; individual outcomes are in `participant_events.csv`. '
-                  'The methods file records assumptions, reproducible resampling settings and the direction of each contrast. '
-                  'A nonsignificant test is not evidence that the groups are equivalent.', '']
+        lines += comparison_audit_lines(comparison_summary,f'details/{record["run_id"]}/group_event_comparison')
     (output/'audit.md').write_text('\n'.join(lines), encoding='utf-8')
     return summary

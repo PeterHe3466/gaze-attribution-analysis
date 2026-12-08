@@ -73,3 +73,7 @@ These conventions are deliberate code behavior, not interchangeable parameter ch
 | `prop_*_*_s` and `prop_*_*_log10` | Preserved time-based values, whose pair set may differ from ratio eligibility |
 
 The combined CSV contains the whole-screen columns and all selected separate-pair, spatial_* and prop_* features. These naming patterns apply to current restored modules and older snapshots. `column_dictionary.json` supplies the exact columns and source module of each run. The verification report distinguishes structural/invariant checks from historical comparisons; neither proves that a scientific rule is the correct choice for the research question.
+
+## Specified comparison reporting
+
+The comparison block defines named group_a minus group_b contrasts and p_value_adjustment. The default pairs are 12mo_CON minus 8mo_CON and 12mo_CON minus 12mo_INT. New/Old are specified event comparisons; New-minus-Old comparisons are supporting. The default none policy reports raw two-sided p-values per comparison, with no report-wide error-control claim. Optional holm uses separate event and supporting-event-contrast families. See ROI_ANALYSIS.md for reporting history and assumptions.

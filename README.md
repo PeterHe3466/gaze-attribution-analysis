@@ -140,13 +140,13 @@ Within each `details/<run ID>/` snapshot:
 - `total_looking_segments.log`, `first_looking_segments.log`: detailed timing records.
 - `spatial_roi_trials.csv`, `spatial_roi_participants.csv`, `accepted_screen_looking_segments.csv`, `frame_roi_assignments.csv.gz`: ROI dwell and allocation diagnostics.
 - `proportions_roi_total_*.csv`: per-trial proportions, participant features and contributing-trial records.
-- `group_event_comparison/`: individual New/Old percentages, group means, paired event contrasts, all raw/Holm-adjusted tests, recorded methods, a readable comparison report and PNG/SVG/PDF figures.
+- `group_event_comparison/`: individual New/Old percentages, group means, specified event comparisons, supporting paired event contrasts, raw/reported p-values, methods and PNG/SVG/PDF figures.
 
 ## Object-side ROI proportion
 
 The active proportion is **object-side ROI looking / (object-side ROI + empty-side ROI looking)**. It is not divided by total screen looking. Calculate each trial's ratio first, average retained same-event trials within each infant, and then weight infants equally in group summaries. Missing or zero denominators are unavailable; genuine zero numerators remain zero.
 
-The object side follows both the original stimulus side and the New/Old reveal event. Proportion eligibility retains the chronological complete-pair prefix, so an unavailable Pair 1 cannot be replaced with Pair 2. Statistical comparisons use original proportions, not log10 values, and do not act on the extra-exposure review flags. See [the ROI analysis specification](docs/ROI_ANALYSIS.md) for geometry, aggregation, the exploratory test family and assumptions. Resampling settings are documented in the root `comparison` block of `config.json`.
+The object side follows both the original stimulus side and the New/Old reveal event. Proportion eligibility retains the chronological complete-pair prefix, so an unavailable Pair 1 cannot be replaced with Pair 2. Comparisons use original proportions and do not act on extra-exposure flags. The default specified contrasts are age within CON and condition within 12 months, separately for New/Old, with supporting paired event-difference comparisons. `comparison.p_value_adjustment: "none"` reports unadjusted two-sided p-values; no report-wide error control is claimed. Contrasts and the optional adjustment are explicit in `config.json`. See [the specification](docs/ROI_ANALYSIS.md) for assumptions and reporting history. An original twelve-test Holm analysis remains in its immutable run snapshot.
 
 Only runs with `run_record.json` reporting `status: success` are complete. A failed run's partial tables are diagnostic artifacts. A parameter-description document explains a rule; the run record and saved configuration establish which rule was actually used.
 

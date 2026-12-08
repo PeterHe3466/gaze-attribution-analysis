@@ -100,7 +100,7 @@
     "_description_proportion_denominators": "roi_total is ball-side ROI time / (ball-side ROI + empty-side ROI time), as requested for the active analysis. Compute trial ratios before averaging retained same-event trials. Zero denominators are missing; true zero proportions remain zero, log10(0) stays blank, and no pseudocount is added. The legacy screen_total option is available only if explicitly selected; group/event comparisons always use roi_total."
   },
   "comparison": {
-    "_description": "Exploratory group comparisons for infant-level New and Old ROI proportions, and between-group differences in paired New-minus-Old contrasts. All planned tests share one Holm family. This block does not change extraction or exclusion rules.",
+    "_description": "Specified independent-infant group contrasts for New/Old ROI proportions; paired New-minus-Old differences are supporting comparisons. Scope and unadjusted reporting were clarified by the user after the initial exploration. This configuration does not establish preregistration or change extraction/exclusion rules.",
     "permutation_resamples": 19999,
     "_description_permutation_resamples": "Number of independent-infant label permutations per test; SciPy computes exact enumeration when the distinct allocation count is smaller. Randomized p-values use the plus-one correction.",
     "bootstrap_resamples": 5000,
@@ -108,6 +108,21 @@
     "random_seed": 20261208,
     "_description_random_seed": "Nonnegative seed for deterministic keyed permutation, bootstrap and plotting streams.",
     "alpha": 0.05,
-    "_description_alpha": "Significance reference for Holm-adjusted p-values; 1-alpha is the nominal bootstrap interval coverage. Confidence intervals are not simultaneous."
+    "_description_alpha": "Per-comparison reference for reported p-values; 1-alpha is the nominal bootstrap interval coverage. With p_value_adjustment=none, this is not a familywise error threshold.",
+    "p_value_adjustment": "none",
+    "_description_p_value_adjustment": "none reports the unadjusted two-sided p-value for each specified comparison; no across-comparison familywise error control is claimed. holm optionally adjusts the New/Old comparisons as one family and the supporting event-contrast comparisons as a separate family.",
+    "contrasts": [
+      {
+        "name": "CON_age",
+        "group_a": "12mo_CON",
+        "group_b": "8mo_CON"
+      },
+      {
+        "name": "12mo_condition",
+        "group_a": "12mo_CON",
+        "group_b": "12mo_INT"
+      }
+    ],
+    "_description_contrasts": "Only these group pairs are tested: age within CON and condition within 12 months. Each contrast is group_a minus group_b. New and Old are reported separately; New-minus-Old is supporting. No automatic three-group omnibus or 8mo_CON versus 12mo_INT test."
   }
 }

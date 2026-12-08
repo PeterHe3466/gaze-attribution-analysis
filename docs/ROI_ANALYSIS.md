@@ -1,6 +1,6 @@
 # Object-side ROI proportions and exploratory comparisons
 
-Version 0.2 restores the retained spatial/proportion modules and adds `group_event_comparison.py`. Run only `main.py`. Its automatic prerequisites are `group_event_comparison -> proportions -> spatial_roi -> looking_time`; separate pair looking times remain independently selectable.
+Version 0.2 restores the retained spatial/proportion modules. Version 0.2.1 makes the specified group contrasts and unadjusted reporting explicit. Run only `main.py`. Its automatic prerequisites are `group_event_comparison -> proportions -> spatial_roi -> looking_time`; separate pair looking times remain independently selectable.
 
 ## Measurement and the object side
 
@@ -26,13 +26,17 @@ The default `proportion_denominators` selection is only `roi_total`. The legacy 
 
 The independent unit is the infant. The design is represented by the actual cohort labels, such as 8mo_CON, 12mo_CON and 12mo_INT, rather than a fully crossed age-by-condition model. Each infant contributes one averaged New proportion and one averaged Old proportion. The New-minus-Old difference is formed within the infant before comparing that contrast across groups.
 
-The planned outcomes are New, Old and New_minus_Old. For each outcome, report an omnibus permutation test of between-group sum of squares and all pairwise independent-group mean differences. SciPy's independent-label permutation test preserves group sizes; exact enumeration is used when feasible and Monte Carlo otherwise. The pairwise two-sided p-value follows SciPy's twice-the-smaller-tail convention. Randomized p-values use the plus-one correction.
+The configured contrasts are `CON_age` (12mo_CON minus 8mo_CON) and `12mo_condition` (12mo_CON minus 12mo_INT). New and Old are reported separately: four specified event comparisons. Two New_minus_Old difference comparisons are in a separate supporting section. A three-group omnibus test and the mixed-age/mixed-condition 8mo_CON versus 12mo_INT comparison are not automatically tested. The contrast list is editable in `comparison.contrasts`.
 
-All omnibus and pairwise tests across these outcomes share one Holm family: 12 tests for three groups. Unavailable tests remain missing but occupy p=1 slots during adjustment, preserving the planned family size. Pairwise effects are group_a minus group_b, in percentage points. No additional within-group significance tests or Pair 1/Pair 2 hypothesis tests are silently added.
+The two-sided independent-label permutation test preserves group sizes; exact enumeration is used when feasible and Monte Carlo otherwise. Randomized p-values use the plus-one correction. Effects are group_a minus group_b, in percentage points. Canonical cohort ordering and the existing RNG keys preserve raw p-values when the report direction is reversed. No additional within-group significance tests or Pair 1/Pair 2 tests are silently added.
 
-Participant bootstrap percentile intervals describe each group mean and paired event contrast. Their coverage is nominal 1-alpha and is not multiplicity adjusted. Resampling counts, alpha and a nonnegative seed are in the root `comparison` block of `config.json`. SHA-256 keyed RNG streams and sorted participant IDs keep existing test streams stable when other analyses are added. Missing outcomes never become zero.
+`comparison.p_value_adjustment` is `none` by default, following the user's clarification: `p_reported` equals `p_raw`. The alpha reference applies to each comparison and does not control the probability of any false positive across all reported comparisons. Sharing the CON condition clarifies the age contrast; it does not itself determine the multiplicity policy. Optional `holm` adjusts the four New/Old comparisons together and, separately, the two supporting event contrasts. It no longer pools all twelve tests from the initial exploration. Unavailable tests remain missing, occupying p=1 slots only if adjustment is explicitly selected.
 
-These are exploratory distributional comparisons, not a preregistered confirmatory model or causal estimates. Independent-label permutations assume independent infants and exchangeable group labels under the distributional null. A design lacking some age-by-condition combinations cannot isolate age and condition effects with a simple crossed-factor interpretation. A nonsignificant result does not establish equivalence. Extra-exposure review flags do not automatically exclude infants or Pair 2 outcomes.
+Participant bootstrap percentile intervals describe each group mean and independent-group mean difference. Their coverage is nominal 1-alpha and is not multiplicity adjusted. Bootstrap intervals do not invert the permutation tests. Resampling counts, alpha and a nonnegative seed are in `comparison`. SHA-256 keyed RNG streams and sorted participant IDs keep test streams stable when other analyses are added. Missing outcomes never become zero.
+
+The reporting scope and unadjusted preference were clarified after the first ROI report. The change is documented; it is not evidence that these contrasts were preregistered. The original study protocol determines whether a hypothesis was specified before examining the data. A significant comparison in New and a nonsignificant one in Old do not establish an event interaction: inspect the direct New-minus-Old comparisons.
+
+This implementation provides exploratory distributional comparisons; consult the original protocol for prior specification. Independent-label permutations assume independent infants and exchangeable group labels under the distributional null. The CON contrast holds condition fixed and the 12-month contrast holds age fixed. Missing age-by-condition cells prevent a full factorial interaction analysis; these comparisons are not causal estimates. A nonsignificant result does not establish equivalence. Extra-exposure review flags do not automatically exclude infants or Pair 2 outcomes.
 
 ## Files and review entry points
 
@@ -43,10 +47,12 @@ Inside `details/<run ID>/group_event_comparison/`:
 - `participant_events.csv`: two rows per recorded infant, including unavailable values, true zeros, New/Old percentage and pair-specific raw proportions.
 - `participant_contrasts.csv`: one row per infant and the paired New-minus-Old value.
 - `group_event_summary.csv`: group means, sample availability and nominal bootstrap intervals; New/Old rows are percent, New_minus_Old rows are percentage points.
-- `omnibus_tests.csv`, `pairwise_comparisons.csv`: raw and Holm p-values, contrast direction, test status, family size and exact/resampling metadata.
+- `specified_event_comparisons.csv`: the four configured New/Old comparisons, effect sizes, nominal effect intervals, raw/reported p-values and adjustment policy.
+- `supporting_event_contrasts.csv`: the two paired New-minus-Old group comparisons.
+- `pairwise_comparisons.csv`: all six specified tests, including their scopes, RNG keys, group sizes and exact/resampling status.
 - `methods.json`, `summary.json`, `comparison_report.md`: exact settings, assumptions, checks and readable results.
 - `object_roi_group_event.png`, `.svg`, `.pdf`: individual infant observations and group intervals, suitable for inspection or export.
 
-All nested outputs are included in `run_record.json` hashes. Older successful snapshots and the version-234cde5 program report describe earlier code and remain historical evidence. See the current README and this specification for the restored ROI workflow.
+All nested outputs are included in normal `run_record.json` hashes. A statistics-only reporting revision can instead reuse an immutable run's saved infant proportions, write new files under `comparison_updates/<revision ID>/`, and update only the comparison section of the root audit. Its record identifies the source CSV hash, comparison settings, generator commit and original extraction run. It does not retime trials, select a new dataset or rewrite the original run snapshot or combined CSV. The initial twelve-test Holm report and the older version-234cde5 program report remain historical evidence.
 
-Method references: [SciPy permutation_test](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html), [Holm adjustment](https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html).
+Method references: [SciPy permutation_test](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html), [planned comparisons and multiplicity](https://www.graphpad.com/support/faqid/1092/).

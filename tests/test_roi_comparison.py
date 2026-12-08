@@ -110,8 +110,10 @@ class RestoredROITests(unittest.TestCase):
         summary,tests,groups=calculate_comparisons(subjects,SETTINGS)
         self.assertEqual(groups,['8mo_CON','12mo_CON','12mo_INT'])
         self.assertEqual(len(events),12)
-        self.assertEqual(len(tests),12)
-        self.assertTrue(tests.holm_family_size.eq(12).all())
+        self.assertEqual(len(tests),6)
+        self.assertEqual(tests.comparison_family_size.tolist(),[4,4,4,4,2,2])
+        np.testing.assert_array_equal(tests.p_reported,tests.p_raw)
+        self.assertTrue(tests.p_adjusted.isna().all())
         delta=summary[summary.group.eq('12mo_INT') & summary.outcome.eq('New_minus_Old')].iloc[0]
         self.assertAlmostEqual(delta['mean'],40.)
         shuffled,_=participant_tables(original.sample(frac=1,random_state=4))
@@ -131,8 +133,9 @@ class RestoredROITests(unittest.TestCase):
         self.assertEqual(len(subjects),6)
         self.assertEqual(int(events.ball_proportion.isna().sum()),4)
         self.assertTrue(summary.loc[summary.group.eq('12mo_INT'),'n_available'].eq(0).all())
-        self.assertTrue(tests.loc[tests.kind.eq('omnibus'),'p_raw'].isna().all())
-        self.assertEqual(len(tests),12)
+        self.assertTrue(tests.loc[tests.contrast_name.eq('12mo_condition'),'p_raw'].isna().all())
+        self.assertTrue(tests.loc[tests.contrast_name.eq('CON_age'),'p_raw'].notna().all())
+        self.assertEqual(len(tests),6)
 
     def test_feature_merges_keep_original_columns_and_reject_collisions(self):
         original=pd.DataFrame(dict(participant_id=['p1','p2'],total_s=[1.,2.]))
@@ -170,11 +173,45 @@ class RestoredROITests(unittest.TestCase):
             output=Path(temporary)
             summary=extract_group_event_comparison(proportion_people(),SETTINGS,output)
             self.assertEqual(summary['participants_available'],6)
-            self.assertEqual(summary['test_family_size'],12)
+            self.assertEqual(summary['specified_test_count'],6)
+            self.assertEqual(summary['event_comparison_count'],4)
+            self.assertEqual(summary['p_value_adjustment'],'none')
             self.assertTrue(summary['verification']['passed'])
             self.assertTrue((output/'object_roi_group_event.png').is_file())
             self.assertTrue((output/'comparison_report.md').is_file())
             self.assertTrue((output/'methods.json').is_file())
+
+    def test_only_specified_comparisons_and_direction_are_reported(self):
+        subjects,_=participant_tables(proportion_people())
+        _,tests,_=calculate_comparisons(subjects,SETTINGS)
+        self.assertEqual(set(tests.contrast_name),{'CON_age','12mo_condition'})
+        self.assertFalse(((tests.group_a.eq('8mo_CON') & tests.group_b.eq('12mo_INT')) |
+                          (tests.group_b.eq('8mo_CON') & tests.group_a.eq('12mo_INT'))).any())
+        age=tests[tests.test_id.eq('CON_age:New')].iloc[0]
+        self.assertEqual((age.group_a,age.group_b),('12mo_CON','8mo_CON'))
+        self.assertAlmostEqual(age.effect_pp,40.)
+        key='pairwise:New:8mo_CON:12mo_CON'
+        old=permutation_comparison([np.array([.1,.2]),np.array([.5,.6])],SETTINGS,key)
+        self.assertEqual(age.p_raw,old['p_raw'])
+        self.assertEqual(age.rng_key,key)
+        self.assertLess(age.effect_ci_low_pp,age.effect_pp)
+        self.assertGreater(age.effect_ci_high_pp,age.effect_pp)
+
+    def test_optional_holm_is_scoped_and_does_not_change_raw_pvalues(self):
+        subjects,_=participant_tables(proportion_people())
+        _,raw,_=calculate_comparisons(subjects,SETTINGS)
+        _,adjusted,_=calculate_comparisons(subjects,{**SETTINGS,'p_value_adjustment':'holm'})
+        np.testing.assert_array_equal(raw.p_raw,adjusted.p_raw)
+        np.testing.assert_allclose(adjusted.p_reported.iloc[:4],holm_adjust(raw.p_raw.iloc[:4]))
+        np.testing.assert_allclose(adjusted.p_reported.iloc[4:],holm_adjust(raw.p_raw.iloc[4:]))
+
+    def test_absent_requested_groups_are_explicitly_unassessed(self):
+        data=proportion_people()
+        subjects,_=participant_tables(data[data.group.eq('8mo_CON')])
+        _,tests,_=calculate_comparisons(subjects,SETTINGS)
+        self.assertEqual(len(tests),6)
+        self.assertTrue(tests.p_reported.isna().all())
+        self.assertTrue(tests.status.eq('not_assessed_missing_group').all())
 
 
 if __name__=='__main__':
