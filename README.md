@@ -91,7 +91,7 @@ Both New and Old trials must qualify for a metric. An unretained pair has missin
 
 ## Outputs and audit records
 
-The separate `Analysis output` directory has just two primary files and a details directory:
+Normal analysis results use `Analysis output`. Supplemental reports and reporting-only revision records use the sibling `Codex_2` archive:
 
 ```text
 Analysis output/
@@ -102,8 +102,14 @@ Analysis output/
       analysis_ready.csv
       audit.md
       ...component tables, manifests, logs and run records...
-  audit_updates/
-    <revision ID>/    Optional reporting-only revisions of an existing run
+
+Codex_2/
+  04_Reports_and_revisions/
+    documentation/
+    audit_updates/
+      <revision ID>/
+    comparison_updates/
+      <revision ID>/
 ```
 
 The two top-level files are updated after a successful run. Complete per-run snapshots remain in `details/`; failed runs do not publish a new top-level result.
@@ -150,7 +156,7 @@ The object side follows both the original stimulus side and the New/Old reveal e
 
 Only runs with `run_record.json` reporting `status: success` are complete. A failed run's partial tables are diagnostic artifacts. A parameter-description document explains a rule; the run record and saved configuration establish which rule was actually used.
 
-A reporting-only audit revision can reuse a preserved run's trial tables without rerunning extraction. Such a revision is identified explicitly in the updated audit, with revised summary/comparison files and a provenance record under `audit_updates/`. Original run snapshots and the analysis-ready CSV remain unchanged.
+A reporting-only audit revision can reuse a preserved run's trial tables without rerunning extraction. Such a revision is identified explicitly in the updated audit, with revised summary/comparison files and a provenance record under `Codex_2/04_Reports_and_revisions/audit_updates/`. Statistics-only comparison revisions use `Codex_2/04_Reports_and_revisions/comparison_updates/`. Store all supplemental Codex work records and program reports in `Codex_2`, outside `Analysis output`. Original run snapshots and the analysis-ready CSV remain unchanged.
 
 ## Verify
 
